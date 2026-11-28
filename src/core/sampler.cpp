@@ -235,6 +235,9 @@ Snapshot Sampler::sample(SortKey sort, bool fast) {
     apply_core_temps(s.cpu, s.sensors);
     if (apu_now_) {
         s.cpu.cpu_w = apu_now_->cpu_w.value_or(0);
+        s.cpu.skin_c = apu_now_->skin_c.value_or(0);
+        s.mem.dram_read_mbs  = apu_now_->dram_read_mbs.value_or(-1);
+        s.mem.dram_write_mbs = apu_now_->dram_write_mbs.value_or(-1);
         gpu_metrics::attribute_core_power(s.cpu, apu_now_->core_w, core_id_siblings_);
     }
 
@@ -304,7 +307,8 @@ Snapshot Sampler::sample(SortKey sort, bool fast) {
     // — the worker runs across ticks and sample() never blocks on nvidia-smi.
     s.gpus = gpus_cache_;
     gpu_metrics::attribute_apu_power(s.cpu, s.gpus, apu_card_,
-                                     apu_now_ ? apu_now_->gfx_w : std::nullopt);
+                                     apu_now_ ? apu_now_->gfx_w : std::nullopt,
+                                     apu_now_ ? apu_now_->vcn_busy : std::nullopt);
 
     s.verdict = judge(s, dt);
 

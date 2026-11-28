@@ -115,6 +115,7 @@ struct CpuInfo {
     double               package_w = 0;        // APU package (socket) power, 0 if unavailable
     double               package_limit_w = 0;  // its PPT cap, 0 if unknown
     double               cpu_w = 0;            // CPU cores' share of it (SMU), 0 if unavailable
+    float                skin_c = 0;           // chassis skin estimate (laptop APUs, SMU), 0 if unavailable
     CpuThrottle          throttle;
 };
 
@@ -142,6 +143,7 @@ struct MemInfo {
     double   numa_hint_faults_ps = 0;   // numa_hint_faults delta/sec
     std::array<float, 120> usage_history{};   // usage fraction ring (leak trend)
     int hist_len = 0;
+    double   dram_read_mbs = -1, dram_write_mbs = -1;   // DRAM bandwidth MB/s (AMD APU SMU), -1 unknown
     Ratio usage() const { return Ratio::of(used, total); }
     Ratio swap_usage() const { return Ratio::of(swap_used, swap_total); }
 };
@@ -416,6 +418,8 @@ struct GpuInfo {
     int                   fan_pct = -1;   // -1 if unavailable
     Ratio                 enc_usage{};    // encoder busy (NVENC)
     Ratio                 dec_usage{};    // decoder busy (NVDEC)
+    bool                  vcn_known = false; // AMD APU: video engine busy in vcn_usage
+    Ratio                 vcn_usage{};    // AMD VCN (encode + decode share one engine)
     std::string           pstate;         // perf state (P0..P8), if known
     std::array<float, 96> util_history{};
     int                   hist_len = 0;

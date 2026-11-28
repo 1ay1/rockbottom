@@ -141,6 +141,10 @@ struct ApuMetrics {
     std::optional<std::uint32_t>       throttle_status;   // v2: firmware bitmask, instantaneous
     std::array<std::uint32_t, 7>       residency{};       // v3: cumulative counters, see below
     bool                               has_residency = false;
+    // v3 only; smu14 and smu15 both fill these in the units named here.
+    std::optional<float>               skin_c;
+    std::optional<double>              vcn_busy;          // 0..1
+    std::optional<double>              dram_read_mbs, dram_write_mbs;
 };
 
 // CPU power in W. Renoir/Van Gogh fill average_cpu_power with the VDD rail;
@@ -177,13 +181,21 @@ struct ApuMetrics {
 [[nodiscard]] inline std::optional<ApuMetrics> decode(std::string_view table, SmuPath path) {
     const std::optional<Layout> l = layout_of(table);
     if (!l) return std::nullopt;
-    ApuMetrics m{core_temps(table), gfx_w(table, *l, path), cpu_w(table, *l, path), core_w(table, *l), {}, {}, false};
+    ApuMetrics m{core_temps(table), gfx_w(table, *l, path), cpu_w(table, *l, path), core_w(table, *l), {}, {}, false, {}, {}, {}, {}};
     if (l->format == 2) {
         const std::uint32_t st = le_u32_at(table, 108);
         if (st != 0xFFFFFFFFu) m.throttle_status = st;
     } else {
         for (std::size_t i = 0; i < m.residency.size(); ++i) m.residency[i] = le_u32_at(table, 228 + 4 * i);
         m.has_residency = true;
+        const auto u16 = [&](std::size_t off) -> std::optional<std::uint16_t> {
+            const std::uint16_t v = le_u16_at(table, off);
+            return v == 0xFFFF ? std::nullopt : std::optional<std::uint16_t>{v};
+        };
+        if (auto v = u16(40); v && *v > 0) m.skin_c = static_cast<float>(*v) / 100.0f;   // centi-C
+        if (auto v = u16(44); v && *v <= 100) m.vcn_busy = *v / 100.0;
+        if (auto v = u16(94)) m.dram_read_mbs = *v;
+        if (auto v = u16(96)) m.dram_write_mbs = *v;
     }
     return m;
 }
@@ -247,9 +259,11 @@ inline void attribute_core_power(CpuInfo& cpu, const std::vector<std::optional<d
 
 // On an APU amdgpu's hwmon power1 is the whole package (amdgpu_pm.c: "On APUs
 // this includes the CPU"), so the figure and its cap move to the CPU; the GPU
-// keeps only the graphics engine's own figure, when the path reports one.
+// keeps only the graphics engine's own figure, when the path reports one. The
+// video engine (VCN) busy share rides along onto the same card.
 inline void attribute_apu_power(CpuInfo& cpu, std::vector<GpuInfo>& gpus, int apu_card,
-                                const std::optional<double>& gfx) {
+                                const std::optional<double>& gfx,
+                                const std::optional<double>& vcn = std::nullopt) {
     if (apu_card < 0) return;
     for (GpuInfo& g : gpus) {
         if (g.vendor != "AMD" || g.drm_card != apu_card) continue;
@@ -257,6 +271,8 @@ inline void attribute_apu_power(CpuInfo& cpu, std::vector<GpuInfo>& gpus, int ap
         cpu.package_limit_w = g.power_limit_w;
         g.power_w       = gfx.value_or(0);
         g.power_limit_w = 0;
+        g.vcn_known = vcn.has_value();
+        g.vcn_usage = Ratio{vcn.value_or(0)};
     }
 }
 

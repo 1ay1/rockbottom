@@ -276,6 +276,10 @@ inline std::vector<Element> cpu_body(const Snapshot& s, const Ctx& cx) {
                 (c.package_limit_w > 0 ? " of " + fmt::fixed1(c.package_limit_w) + " W limit" : "") +
                 (c.cpu_w > 0 ? ", cpu cores " + fmt::fixed1(c.cpu_w) + " W" : ""),
             c.package_limit_w > 0 && c.package_w > c.package_limit_w * 0.9 ? pal::hot : pal::text));
+    // The firmware's chassis estimate; on laptops it, not the die, caps sustained power.
+    if (c.skin_c > 1)
+        B.push_back(kv("skin", fmt::fixed1(c.skin_c) + " \xc2\xb0" "C",
+                       load_color(std::clamp((c.skin_c - 30.0) / 20.0, 0.0, 1.0))));
     // Kernel-reported throttling, only when there's something to say.
     const std::uint8_t heat = c.throttle.smu_causes & kThermalCauses;
     const std::uint8_t budget = c.throttle.smu_causes & static_cast<std::uint8_t>(~kThermalCauses);

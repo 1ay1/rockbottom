@@ -784,6 +784,26 @@ void test_core_temps() {
         check(std::abs(cores.cores[16].power_w - 0.257) < 1e-9 && std::abs(cores.cores[1].power_w - 0.019) < 1e-9,
               "core power reaches both SMT siblings");
         check(cores.cores[2].power_w < 0, "an unfilled core-power slot stays unknown");
+
+        // v3_0 extras: the GZ302EA idle dump's skin, VCN and DRAM figures.
+        put(stx, 40, 3297, 2);
+        put(stx, 44, 0, 2);
+        put(stx, 94, 395, 2);
+        put(stx, 96, 61, 2);
+        const auto ex = gpu_metrics::decode(stx, SmuPath::Smu14_0_0);
+        check(ex->skin_c && std::abs(*ex->skin_c - 32.97f) < 0.01f, "skin temperature in centi-C");
+        check(ex->vcn_busy && *ex->vcn_busy == 0, "an idle video engine reads 0, not absent");
+        check(ex->dram_read_mbs == 395.0 && ex->dram_write_mbs == 61.0, "DRAM bandwidth in MB/s");
+        put(stx, 44, 250, 2);
+        check(!gpu_metrics::decode(stx, SmuPath::Smu14_0_0)->vcn_busy, "a busy share over 100% is rejected");
+        const auto v2x = gpu_metrics::decode(rmb, SmuPath::Smu13_0_4);
+        check(!v2x->skin_c && !v2x->vcn_busy && !v2x->dram_read_mbs, "v2 tables carry none of the v3 extras");
+
+        std::vector<GpuInfo> igpu(1);
+        igpu[0].vendor = "AMD"; igpu[0].drm_card = 0;
+        CpuInfo c2;
+        gpu_metrics::attribute_apu_power(c2, igpu, 0, std::nullopt, 0.4);
+        check(igpu[0].vcn_known && std::abs(igpu[0].vcn_usage.v - 0.4) < 1e-9, "VCN busy reaches the iGPU");
     }
 
     // Throttle causes.

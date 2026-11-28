@@ -100,6 +100,9 @@ inline std::vector<Element> gpu_body(const Snapshot& s, const Ctx& cx) {
             L.push_back(bar("encoder", g.enc_usage.v, "video encode (NVENC)", pal::teal, cx.wide ? 34 : 0));
             L.push_back(bar("decoder", g.dec_usage.v, "video decode (NVDEC)", pal::sky, cx.wide ? 34 : 0));
         }
+        // Gated on the table carrying the field, so an idle engine still shows.
+        if (g.vcn_known)
+            L.push_back(bar("video", g.vcn_usage.v, "encode + decode (VCN)", pal::teal, cx.wide ? 34 : 0));
         L.push_back(gap_row());
 
         // ── memory ──────────────────────────────────────────────────
