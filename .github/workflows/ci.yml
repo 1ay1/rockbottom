@@ -47,7 +47,7 @@ jobs:
             cc: gcc-16
             cxx: g++-16
           - name: macos-arm64
-            os: macos-14        # Apple Silicon runner
+            os: macos-15        # Apple Silicon runner (macos-14 is retired)
             cc: gcc-16
             cxx: g++-16
     steps:
@@ -257,7 +257,7 @@ jobs:
             # installed for that static runtime; clang links against it.
             apk add --no-cache \
               build-base g++ gcc musl-dev cmake ninja \
-              clang22 lld libgcc binutils file
+              clang22 lld libgcc binutils file linux-headers
             export CC=clang-22 CXX=clang++-22
             cmake -B build-musl -G Ninja -DCMAKE_BUILD_TYPE=Release -DRB_STANDALONE=ON
             cmake --build build-musl -j

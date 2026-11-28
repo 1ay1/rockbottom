@@ -40,7 +40,7 @@ jobs:
           - asset: rb-linux-arm64
             os: ubuntu-24.04-arm
           - asset: rb-macos-arm64
-            os: macos-14
+            os: macos-15
     steps:
       - uses: actions/checkout@v7
         with:
@@ -190,8 +190,8 @@ jobs:
             fi
 
             # DEPLOYMENT FLOOR. otool -L on the RUNNER can't catch this: a
-            # binary linked on macos-14 stamps a minimum-macOS load command of
-            # 14.0 and dyld then refuses it on macOS 12/13 ("built for newer
+            # binary linked on macos-15 stamps a minimum-macOS load command of
+            # 15.0 and dyld then refuses it on macOS 11-14 ("built for newer
             # version of macOS") before main() — the same shape of
             # build-host-leak that killed v0.1.0, just via the SDK version
             # instead of a dylib path. We build with
