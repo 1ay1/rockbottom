@@ -78,6 +78,10 @@ public:
                 char t[16]; std::snprintf(t, sizeof t, " %.0f\xc2\xb0", b.temp_c);
                 s += t;
             }
+            if (b.voltage_v > 0.0) {
+                char v[16]; std::snprintf(v, sizeof v, " %.1fV", b.voltage_v);
+                s += v;
+            }
             bat = (text(s) | nowrap | fgc(bc)).build();
         }
 

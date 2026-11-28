@@ -275,6 +275,11 @@ private:
                 std::snprintf(tb, sizeof tb, " %.0f\xc2\xb0", s_.battery.temp_c);
                 batt += tb;
             }
+            if (s_.battery.voltage_v > 0.0) {
+                char vb[16];
+                std::snprintf(vb, sizeof vb, " %.1fV", s_.battery.voltage_v);
+                batt += vb;
+            }
         }
         // The top identity row is width-aware: hostname + kernel on the left,
         // uptime + battery on the right, a flex spacer between. At narrow

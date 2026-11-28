@@ -48,6 +48,9 @@ bool sample_battery_termux(Battery& b) {
     if (!cur.empty()) b.current_ma = std::strtod(cur.c_str(), nullptr) / 1000.0;
     std::string cyc = termux::json_value(j, "cycle");
     if (!cyc.empty()) b.cycles = std::atoi(cyc.c_str());
+    // Millivolts; Termux:API already converts phones that report volts.
+    std::string volt = termux::json_value(j, "voltage");
+    if (!volt.empty() && std::atoi(volt.c_str()) > 0) b.voltage_v = std::strtod(volt.c_str(), nullptr) / 1000.0;
 
     return true;
 }
@@ -66,8 +69,11 @@ void Sampler::sample_battery(Battery& b) {
             std::string base = std::string("/sys/class/power_supply/") + e->d_name;
             std::string type = trim(first_line(slurp(base + "/type")));
             if (type != "Battery") continue;
+            // HID mice, keyboards, pens and headsets register as batteries
+            // too, marked scope "Device"; a missing scope is the system's.
+            if (trim(first_line(slurp(base + "/scope"))) == "Device") continue;
             std::string cap = first_line(slurp(base + "/capacity"));
-            if (cap.empty()) continue;   // e.g. a wireless mouse cell without %
+            if (cap.empty()) continue;
             b.present = true;
             b.percent = std::atoi(cap.c_str());
             std::string status = trim(first_line(slurp(base + "/status")));
@@ -83,6 +89,9 @@ void Sampler::sample_battery(Battery& b) {
             // current_now is microamps (sign varies by platform); to milliamps.
             std::string cur = first_line(slurp(base + "/current_now"));
             if (!cur.empty()) b.current_ma = std::atof(cur.c_str()) / 1000.0;
+            // voltage_now is microvolts in both the charge_* and energy_* ABIs.
+            std::string volt = first_line(slurp(base + "/voltage_now"));
+            if (!volt.empty()) b.voltage_v = std::atof(volt.c_str()) / 1e6;
             ::closedir(d);
             return;
         }
