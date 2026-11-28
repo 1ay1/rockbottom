@@ -7,6 +7,7 @@
 // cost is a handful of small sysfs reads; nothing spawns.
 
 #include "../../sampler.hpp"
+#include "../../smu_pm_table.hpp"
 #include "procfs.hpp"
 
 #include <algorithm>
@@ -90,6 +91,12 @@ void Sampler::sample_sensors(std::vector<Sensor>& out) {
         }
     }
     ::closedir(d);
+
+    if (!smu_missing_) {
+        std::vector<Sensor> cores = smu::strix_halo_core_temps(slurp(smu::kStrixHaloPmTablePath));
+        if (cores.empty()) smu_missing_ = true;
+        for (Sensor& s : cores) out.push_back(std::move(s));
+    }
 
     // Group by zone, hottest first within a zone, so the UI reads top-down.
     std::stable_sort(out.begin(), out.end(), [](const Sensor& a, const Sensor& b) {

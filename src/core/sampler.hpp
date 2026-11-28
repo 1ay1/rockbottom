@@ -205,6 +205,9 @@ private:
     // per logical cpu forever, on exactly the machines that have the most
     // cores. Whether a cpufreq driver is bound doesn't change at runtime.
     bool                                  cpufreq_missing_ = false;
+    // No usable strix_halo_smu table (module absent or other layout); settled
+    // on the first sensor tick, like cpufreq_missing_.
+    bool                                  smu_missing_ = false;
     sys::FdList                           freq_fds_;   // per-core cur_freq, kept open
 
     // ── Cross-tick delta state ──
