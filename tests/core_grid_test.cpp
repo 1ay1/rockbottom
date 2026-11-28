@@ -607,7 +607,44 @@ void test_core_temps() {
         for (const CpuCore& c : cpu.cores) if (c.temp_c != 0) all_zero = false;
         check(all_zero, "no sensors -> no invented temperatures");
     }
+
+    // A driver-labelled package sensor overrides the thermal-zone figure the
+    // collector pre-set; on Strix Halo that was acpitz.
+    {
+        CpuInfo cpu = make_cpu(4, false, 0);
+        cpu.temp_c = 35.0f;
+        resolve_core_temps(cpu, {{"Tctl", "cpu", 37.9f, 0, 0}}, {});
+        check(std::abs(cpu.temp_c - 37.9f) < 0.01f, "k10temp Tctl beats the thermal-zone figure");
+    }
+
+    // Tdie wins over a hotter Tctl: on Zen 1/Zen+ Tctl is offset upward.
+    {
+        CpuInfo cpu = make_cpu(4, false, 0);
+        resolve_core_temps(cpu, {{"Tctl", "cpu", 60.0f, 0, 0},
+                                 {"Tccd1", "cpu", 55.0f, 0, 0},
+                                 {"Tdie", "cpu", 40.0f, 0, 0}}, {});
+        check(std::abs(cpu.temp_c - 40.0f) < 0.01f, "Tdie beats an offset Tctl");
+    }
+
+    // Dual socket: one "Package id" per package, the hotter one is reported.
+    {
+        CpuInfo cpu = make_cpu(4, false, 0);
+        resolve_core_temps(cpu, {{"Core 0", "cpu", 90.0f, 0, 0},
+                                 {"Package id 0", "cpu", 70.0f, 0, 0},
+                                 {"Package id 1", "cpu", 75.0f, 0, 0}}, {});
+        check(std::abs(cpu.temp_c - 75.0f) < 0.01f, "hottest package id, not the hottest core");
+    }
 }
+
+// evidence: witnesses
+static_assert(package_rank("Package id 0") < package_rank("Tdie"));
+static_assert(package_rank("Tdie") < package_rank("Tctl"));
+static_assert(package_rank("Tctl") < package_rank("SoC Temperature"));
+static_assert(package_rank("SoC Temperature") < kNotPackage);
+static_assert(package_rank("Tccd1") == kNotPackage);
+static_assert(package_rank("Core 0") == kNotPackage);
+static_assert(package_rank("acpitz") == kNotPackage);
+static_assert(package_rank("") == kNotPackage);
 
 }  // namespace
 

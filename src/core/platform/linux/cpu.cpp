@@ -276,12 +276,14 @@ void Sampler::sample_cpu(CpuInfo& cpu, bool /*fast*/) {
     // Temperature — first CPU/package-ish thermal zone that answers. A gap in
     // the zone numbering (an unreadable or hot-unplugged zoneN) must not hide
     // the zones after it, so skip gaps instead of stopping at the first one.
+    // acpitz is excluded: it is a firmware/EC estimate, not the die, and it
+    // would mask the hwmon package sensor resolve_core_temps prefers.
     for (int z = 0; z < 16; ++z) {
         std::string base = "/sys/class/thermal/thermal_zone" + std::to_string(z);
         std::string type = trim(first_line(slurp((base + "/type").c_str())));
         if (type.empty()) continue;
         if (type.find("pkg") != std::string::npos || type.find("cpu") != std::string::npos ||
-            type == "acpitz" || type.find("coretemp") != std::string::npos) {
+            type.find("coretemp") != std::string::npos) {
             std::string t = first_line(slurp((base + "/temp").c_str()));
             if (!t.empty()) { cpu.temp_c = std::strtof(t.c_str(), nullptr) / 1000.0f; break; }
         }
