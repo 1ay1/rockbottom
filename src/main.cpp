@@ -397,10 +397,11 @@ int main(int argc, char** argv) {
         Sampler sampler;
         // Two samples: the first has no delta to divide by, so per-core load
         // would read as zero and a real "all cores busy" machine would be
-        // indistinguishable from an idle one in the dump.
+        // indistinguishable from an idle one in the dump. The second is a full
+        // sample: fast ones skip sensors, which left every temperature empty.
         (void)sampler.sample(cfg.sort, /*fast=*/true);
         std::this_thread::sleep_for(std::chrono::milliseconds(250));
-        const Snapshot s = sampler.sample(cfg.sort, /*fast=*/true);
+        const Snapshot s = sampler.sample(cfg.sort, /*fast=*/false);
         const CpuInfo& c = s.cpu;
 
         std::printf("%s\n", kVersionLine);

@@ -21,9 +21,10 @@
 //      cluster, and it is what turns a column of dashes into real data. Only
 //      cores still lacking a reading are filled, so step 1 always wins.
 //
-//   3. PACKAGE. The single figure on the panel's border chip: the hottest
-//      CPU-zone reading, because the question it answers is "is anything
-//      cooking?" and a mean is precisely what hides that.
+//   3. PACKAGE. The single figure on the panel's border chip. A sensor the
+//      driver itself labels as the package wins (see package_rank); then
+//      whatever the platform collector found; then the hottest CPU-zone
+//      reading, because a mean is precisely what hides "is anything cooking?".
 //
 // Pure, so the tests can drive every branch without a machine that has the
 // hardware in question.
@@ -35,10 +36,24 @@
 #include <cctype>
 #include <cstdlib>
 #include <string>
+#include <string_view>
 #include <unordered_map>
 #include <vector>
 
 namespace rockbottom {
+
+inline constexpr int kNotPackage = 4;
+
+// Lower is stronger; each label is unique to one driver. "Package id N" is
+// Intel coretemp; "Tdie"/"Tctl" are AMD k10temp/zenpower, Tdie first because
+// on Zen 1/Zen+ Tctl carries a +10..20 C fan-control offset.
+[[nodiscard]] constexpr int package_rank(std::string_view label) {
+    if (label.starts_with("Package id")) return 0;
+    if (label.starts_with("Tdie")) return 1;
+    if (label.starts_with("Tctl")) return 2;
+    if (label.starts_with("SoC Temperature")) return 3;
+    return kNotPackage;
+}
 
 // `core_id_siblings` maps the kernel's raw topology/core_id to the logical cpus
 // sharing that physical core. Empty means the machine reported no topology, in
@@ -92,9 +107,17 @@ inline void resolve_core_temps(CpuInfo& cpu,
     }
 
     // ── 3. package ──
-    // Platforms exposing a real package sensor set this in their own collector;
-    // only fill in when nothing did.
-    if (cpu.temp_c <= 0) {
+    // Equal ranks (one "Package id" per socket) resolve to the hottest.
+    int   best = kNotPackage;
+    float pkg  = 0;
+    for (const Sensor& sn : sensors) {
+        if (sn.zone != "cpu" || sn.temp_c <= 0) continue;
+        const int r = package_rank(sn.label);
+        if (r < best || (r == best && r != kNotPackage && sn.temp_c > pkg)) { best = r; pkg = sn.temp_c; }
+    }
+    if (pkg > 0) {
+        cpu.temp_c = pkg;
+    } else if (cpu.temp_c <= 0) {
         float hottest = 0;
         for (const Sensor& sn : sensors)
             if (sn.zone == "cpu" && sn.temp_c > hottest) hottest = sn.temp_c;
