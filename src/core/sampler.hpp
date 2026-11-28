@@ -12,6 +12,7 @@
 #pragma once
 
 #include "metrics.hpp"
+#include "gpu_metrics.hpp"
 #include "throttle.hpp"
 #include "platform/common/sys_util.hpp"
 #include "platform/common/pid_fds.hpp"
@@ -150,6 +151,9 @@ private:
     void    sample_net(std::vector<NetIface>&, double dt);
     void    sample_gpu(std::vector<GpuInfo>&, bool with_procs);
     void    sample_sensors(std::vector<Sensor>&);
+    // amdgpu gpu_metrics of the APU, read once per tick into apu_now_ for every
+    // consumer. Linux only; other platforms leave apu_now_ empty.
+    void    sample_apu();
     // Thermal throttle state (kernel counters, freq cap, cooling devices).
     // Linux reads sysfs; other platforms leave it unsupported.
     void    sample_throttle(CpuThrottle&);
@@ -209,7 +213,14 @@ private:
     // tick: the first source that yields a reading wins for the process life.
     enum class CoreTempSource : std::uint8_t { Unprobed, None, StrixHaloSmu, GpuMetrics };
     CoreTempSource                        core_temp_src_ = CoreTempSource::Unprobed;
-    std::string                           gpu_metrics_path_;
+    // The APU's gpu_metrics: found once (first AMD card with an APU layout),
+    // with the kernel path that fills it. card -1 = no APU table.
+    bool                                  apu_probed_ = false;
+    int                                   apu_card_ = -1;
+    std::string                           apu_path_;
+    gpu_metrics::SmuPath                  apu_smu_ = gpu_metrics::SmuPath::Unknown;
+    std::optional<gpu_metrics::ApuMetrics> apu_now_;
+    std::chrono::steady_clock::time_point apu_at_{};
     sys::FdList                           freq_fds_;   // per-core cur_freq, kept open
 
     // ── Cross-tick delta state ──

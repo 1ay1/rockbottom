@@ -203,6 +203,9 @@ Snapshot Sampler::sample(SortKey sort, bool fast) {
     // temperatures are detail-pane data, not part of the first visible frame.
     // They land on the first real background tick a heartbeat later, exactly
     // like GPU/battery/ports.
+    // One gpu_metrics read per second feeds core temps, GPU power and CPU
+    // power alike; each read makes amdgpu fetch a fresh table from the SMU.
+    if (!fast && due(apu_at_, ms(1000))) sample_apu();
     if (!fast && due(sensors_at_, ms(2000))) { sensors_cache_.clear(); sample_sensors(sensors_cache_); }
     s.sensors = sensors_cache_;
     phase("sensors");
@@ -292,6 +295,8 @@ Snapshot Sampler::sample(SortKey sort, bool fast) {
     // top of this sample() (or carried over from a previous tick). No join here
     // — the worker runs across ticks and sample() never blocks on nvidia-smi.
     s.gpus = gpus_cache_;
+    gpu_metrics::attribute_apu_power(s.cpu, s.gpus, apu_card_,
+                                     apu_now_ ? apu_now_->gfx_w : std::nullopt);
 
     s.verdict = judge(s, dt);
 

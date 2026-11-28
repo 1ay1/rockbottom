@@ -260,6 +260,12 @@ inline std::vector<Element> cpu_body(const Snapshot& s, const Ctx& cx) {
         c.temp_c > 1 ? "package" : "", c.temp_c > 1 ? std::to_string(static_cast<int>(c.temp_c)) + " \xc2\xb0" "C" : "",
         load_color(std::clamp((c.temp_c - 40) / 50.0, 0.0, 1.0))));
     B.push_back(verdict(verdict_txt, vc));
+    // APU package power (amdgpu hwmon power1, which covers CPU + GPU + SoC).
+    if (c.package_w > 0)
+        B.push_back(kv("package power",
+            fmt::fixed1(c.package_w) + " W" +
+                (c.package_limit_w > 0 ? " of " + fmt::fixed1(c.package_limit_w) + " W limit" : ""),
+            c.package_limit_w > 0 && c.package_w > c.package_limit_w * 0.9 ? pal::hot : pal::text));
     // Kernel-reported throttling, only when there's something to say.
     if (c.throttle.active()) {
         std::string t = "\xe2\x96\xb2 thermal throttling \xe2\x80\x94 ";

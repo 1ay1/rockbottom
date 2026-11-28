@@ -709,6 +709,57 @@ void test_core_temps() {
         check(gpu_metrics::core_temps(v3).empty(), "a file longer than its layout yields nothing");
         check(gpu_metrics::core_temps("").empty(), "an unreadable file yields nothing");
     }
+
+    // Per-path power: the GFX slot is graphics power only on Van Gogh and
+    // smu14/15; elsewhere it is the CPU rail or unfilled, so it must not
+    // surface as GPU power.
+    {
+        using gpu_metrics::SmuPath;
+        const auto table = [](std::uint16_t size, std::uint8_t fmt, std::uint8_t cnt) {
+            std::string t(size, '\xFF');
+            t[0] = static_cast<char>(size & 0xFF);
+            t[1] = static_cast<char>(size >> 8);
+            t[2] = static_cast<char>(fmt);
+            t[3] = static_cast<char>(cnt);
+            return t;
+        };
+        const auto put = [](std::string& t, std::size_t off, std::uint32_t v, int bytes) {
+            for (int i = 0; i < bytes; ++i) t[off + static_cast<std::size_t>(i)] = static_cast<char>(v >> (8 * i));
+        };
+
+        std::string v21 = table(120, 2, 1);
+        put(v21, 46, 7300, 2);   // VDD rail on Rembrandt/Phoenix
+        for (SmuPath p : {SmuPath::YellowCarp, SmuPath::Smu13_0_4, SmuPath::Smu13_0_5, SmuPath::Renoir, SmuPath::Unknown}) {
+            const auto m = gpu_metrics::decode(v21, p);
+            check(m && !m->gfx_w, "v2_1 GFX slot is not GPU power on this path");
+        }
+        std::string v22 = table(128, 2, 2);
+        put(v22, 46, 2500, 2);
+        const auto deck = gpu_metrics::decode(v22, SmuPath::VanGogh);
+        check(deck && deck->gfx_w && std::abs(*deck->gfx_w - 2.5) < 1e-9, "Van Gogh GFX rail decodes in W");
+        put(v22, 46, 0xFFFF, 2);
+        check(!gpu_metrics::decode(v22, SmuPath::VanGogh)->gfx_w, "0xFFFF fill is no reading");
+
+        std::string v3 = table(264, 3, 0);
+        put(v3, 124, 213, 4);   // GZ302EA idle dump
+        const auto halo = gpu_metrics::decode(v3, SmuPath::Smu14_0_0);
+        check(halo && halo->gfx_w && std::abs(*halo->gfx_w - 0.213) < 1e-9, "smu14 GFX power at offset 124");
+        check(!gpu_metrics::decode(v3, SmuPath::VanGogh)->gfx_w, "a path never paired with v3_0 reads nothing");
+        check(!gpu_metrics::decode(table(264, 1, 3), SmuPath::Smu14_0_0), "a discrete table decodes to nothing");
+
+        // hwmon power1 is the package on the APU card only.
+        CpuInfo cpu;
+        std::vector<GpuInfo> gpus(2);
+        gpus[0].vendor = "AMD"; gpus[0].drm_card = 1; gpus[0].power_w = 6.157; gpus[0].power_limit_w = 86;
+        gpus[1].vendor = "AMD"; gpus[1].drm_card = 2; gpus[1].power_w = 120;  gpus[1].power_limit_w = 200;
+        gpu_metrics::attribute_apu_power(cpu, gpus, 1, 0.213);
+        check(std::abs(cpu.package_w - 6.157) < 1e-9 && cpu.package_limit_w == 86, "APU hwmon power moves to the CPU package");
+        check(std::abs(gpus[0].power_w - 0.213) < 1e-9 && gpus[0].power_limit_w == 0, "the iGPU keeps only its GFX power");
+        check(gpus[1].power_w == 120 && gpus[1].power_limit_w == 200, "a discrete Radeon keeps its own power");
+        gpus[0].power_w = 6.157;
+        gpu_metrics::attribute_apu_power(cpu, gpus, 1, std::nullopt);
+        check(gpus[0].power_w == 0, "no GFX figure on the path: the iGPU shows none");
+    }
 }
 
 // evidence: witnesses
@@ -720,6 +771,29 @@ static_assert(package_rank("Tccd1") == kNotPackage);
 static_assert(package_rank("Core 0") == kNotPackage);
 static_assert(package_rank("acpitz") == kNotPackage);
 static_assert(package_rank("") == kNotPackage);
+
+// evidence: witnesses (every MP1 version amdgpu_smu.c dispatches to an APU path)
+static_assert(gpu_metrics::smu_path_of(12, 0, 0) == gpu_metrics::SmuPath::Renoir);
+static_assert(gpu_metrics::smu_path_of(12, 0, 1) == gpu_metrics::SmuPath::Renoir);
+static_assert(gpu_metrics::smu_path_of(11, 5, 0) == gpu_metrics::SmuPath::VanGogh);
+static_assert(gpu_metrics::smu_path_of(11, 5, 2) == gpu_metrics::SmuPath::VanGogh);
+static_assert(gpu_metrics::smu_path_of(13, 0, 1) == gpu_metrics::SmuPath::YellowCarp);
+static_assert(gpu_metrics::smu_path_of(13, 0, 3) == gpu_metrics::SmuPath::YellowCarp);
+static_assert(gpu_metrics::smu_path_of(13, 0, 8) == gpu_metrics::SmuPath::YellowCarp);
+static_assert(gpu_metrics::smu_path_of(13, 0, 4) == gpu_metrics::SmuPath::Smu13_0_4);
+static_assert(gpu_metrics::smu_path_of(13, 0, 11) == gpu_metrics::SmuPath::Smu13_0_4);
+static_assert(gpu_metrics::smu_path_of(13, 0, 5) == gpu_metrics::SmuPath::Smu13_0_5);
+static_assert(gpu_metrics::smu_path_of(14, 0, 0) == gpu_metrics::SmuPath::Smu14_0_0);
+static_assert(gpu_metrics::smu_path_of(14, 0, 1) == gpu_metrics::SmuPath::Smu14_0_0);
+static_assert(gpu_metrics::smu_path_of(14, 0, 4) == gpu_metrics::SmuPath::Smu14_0_0);
+static_assert(gpu_metrics::smu_path_of(14, 0, 5) == gpu_metrics::SmuPath::Smu14_0_0);
+static_assert(gpu_metrics::smu_path_of(15, 0, 0) == gpu_metrics::SmuPath::Smu15_0_0);
+static_assert(gpu_metrics::smu_path_of(15, 0, 5) == gpu_metrics::SmuPath::Smu15_0_0);
+static_assert(gpu_metrics::smu_path_of(15, 0, 9) == gpu_metrics::SmuPath::Smu15_0_0);
+// evidence: witnesses (discrete parts; a missing ip_discovery reads as 0.0.0)
+static_assert(gpu_metrics::smu_path_of(13, 0, 0) == gpu_metrics::SmuPath::Unknown);
+static_assert(gpu_metrics::smu_path_of(14, 0, 2) == gpu_metrics::SmuPath::Unknown);
+static_assert(gpu_metrics::smu_path_of(0, 0, 0) == gpu_metrics::SmuPath::Unknown);
 
 }  // namespace
 

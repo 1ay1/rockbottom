@@ -71,6 +71,8 @@ struct CpuInfo {
     std::array<float, 96> total_history{};
     int                  total_hist_len = 0;
     float                temp_c = 0;    // package temperature, 0 if unavailable
+    double               package_w = 0;        // APU package (socket) power, 0 if unavailable
+    double               package_limit_w = 0;  // its PPT cap, 0 if unknown
     CpuThrottle          throttle;
 };
 
@@ -378,6 +380,7 @@ struct GpuInfo {
     std::array<float, 96> mem_history{};
     int                   mem_hist_len = 0;
     std::vector<GpuProc>  procs;          // top VRAM consumers
+    int                   drm_card = -1;  // /sys/class/drm/cardN (AMD), -1 elsewhere
 };
 
 // A hardware temperature sensor (or fan). Populated from Linux /sys/class/hwmon

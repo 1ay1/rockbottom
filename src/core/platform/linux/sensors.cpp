@@ -7,7 +7,6 @@
 // cost is a handful of small sysfs reads; nothing spawns.
 
 #include "../../sampler.hpp"
-#include "../../gpu_metrics.hpp"
 #include "../../smu_pm_table.hpp"
 #include "procfs.hpp"
 
@@ -100,23 +99,16 @@ void Sampler::sample_sensors(std::vector<Sensor>& out) {
         // Strix Halo, whose gpu_metrics leaves temperature_core[] at 0.
         cores = smu::strix_halo_core_temps(slurp(smu::kStrixHaloPmTablePath));
         core_temp_src_ = cores.empty() ? CoreTempSource::None : CoreTempSource::StrixHaloSmu;
-        // Card numbering is not stable (simpledrm often takes card0), and a
-        // discrete Radeon's format-1 table decodes to nothing, so try each.
-        for (int i = 0; cores.empty() && i < 8; ++i) {
-            const std::string dev = "/sys/class/drm/card" + std::to_string(i) + "/device";
-            if (trim(slurp(dev + "/vendor")) != "0x1002") continue;
-            cores = gpu_metrics::core_temps(slurp(dev + "/gpu_metrics"));
-            if (!cores.empty()) {
-                core_temp_src_ = CoreTempSource::GpuMetrics;
-                gpu_metrics_path_ = dev + "/gpu_metrics";
-            }
+        if (cores.empty() && apu_now_ && !apu_now_->core_temps.empty()) {
+            cores = apu_now_->core_temps;
+            core_temp_src_ = CoreTempSource::GpuMetrics;
         }
         break;
     case CoreTempSource::StrixHaloSmu:
         cores = smu::strix_halo_core_temps(slurp(smu::kStrixHaloPmTablePath));
         break;
     case CoreTempSource::GpuMetrics:
-        cores = gpu_metrics::core_temps(slurp(gpu_metrics_path_));
+        if (apu_now_) cores = apu_now_->core_temps;
         break;
     case CoreTempSource::None:
         break;
