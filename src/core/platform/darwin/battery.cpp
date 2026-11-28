@@ -49,6 +49,7 @@ void Sampler::sample_battery(Battery& b) {
             b.percent = max > 0 ? cur * 100 / max : cur;
             b.charging = cf_str_is(src, CFSTR(kIOPSPowerSourceStateKey),
                                    CFSTR(kIOPSACPowerValue));
+            if (int mv = cf_int(src, CFSTR(kIOPSVoltageKey), -1); mv > 0) b.voltage_v = mv / 1000.0;   // mV
             break;
         }
         CFRelease(list);
