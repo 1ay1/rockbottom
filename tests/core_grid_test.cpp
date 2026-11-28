@@ -794,8 +794,14 @@ void test_core_temps() {
         check(ex->skin_c && std::abs(*ex->skin_c - 32.97f) < 0.01f, "skin temperature in centi-C");
         check(ex->vcn_busy && *ex->vcn_busy == 0, "an idle video engine reads 0, not absent");
         check(ex->dram_read_mbs == 395.0 && ex->dram_write_mbs == 61.0, "DRAM bandwidth in MB/s");
-        put(stx, 44, 250, 2);
-        check(!gpu_metrics::decode(stx, SmuPath::Smu14_0_0)->vcn_busy, "a busy share over 100% is rejected");
+        put(stx, 44, 4250, 2);   // 42.50% in smu14's centi-percent
+        const auto busy = gpu_metrics::decode(stx, SmuPath::Smu14_0_0);
+        check(busy->vcn_busy && std::abs(*busy->vcn_busy - 0.425) < 1e-9, "smu14 VCN busy is centi-percent");
+        check(!gpu_metrics::decode(stx, SmuPath::Smu15_0_0)->vcn_busy, "over 100% on a whole-percent path is rejected");
+        put(stx, 44, 42, 2);
+        check(std::abs(*gpu_metrics::decode(stx, SmuPath::Smu15_0_0)->vcn_busy - 0.42) < 1e-9, "smu15 VCN busy is percent");
+        put(stx, 44, 10001, 2);
+        check(!gpu_metrics::decode(stx, SmuPath::Smu14_0_0)->vcn_busy, "over 100% in centi-percent is rejected");
         const auto v2x = gpu_metrics::decode(rmb, SmuPath::Smu13_0_4);
         check(!v2x->skin_c && !v2x->vcn_busy && !v2x->dram_read_mbs, "v2 tables carry none of the v3 extras");
 

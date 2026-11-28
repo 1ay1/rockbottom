@@ -193,7 +193,10 @@ struct ApuMetrics {
             return v == 0xFFFF ? std::nullopt : std::optional<std::uint16_t>{v};
         };
         if (auto v = u16(40); v && *v > 0) m.skin_c = static_cast<float>(*v) / 100.0f;   // centi-C
-        if (auto v = u16(44); v && *v <= 100) m.vcn_busy = *v / 100.0;
+        // smu14 firmware reports VCN busy in centi-percent despite its header's
+        // "[0-100]" (the kernel's own sensor read divides by 100); smu15 in %.
+        const double vcn_full = path == SmuPath::Smu14_0_0 ? 10000.0 : 100.0;
+        if (auto v = u16(44); v && *v <= vcn_full) m.vcn_busy = *v / vcn_full;
         if (auto v = u16(94)) m.dram_read_mbs = *v;
         if (auto v = u16(96)) m.dram_write_mbs = *v;
     }
