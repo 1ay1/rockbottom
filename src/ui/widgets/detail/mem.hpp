@@ -101,6 +101,16 @@ inline std::vector<Element> mem_body(const Snapshot& s, const Ctx& cx) {
         "available", humanize_bytes(m.available), avc,
         "free of ram", fmt::pct(avail_f), avc,
         "total ram", humanize_bytes(m.total), pal::text));
+    // Whole-machine DRAM traffic as the SMU measures it (CPU, GPU and NPU alike).
+    if (m.dram_read_mbs >= 0 && m.dram_write_mbs >= 0) {
+        const auto bw = [](double mbs) {
+            return mbs < 1000 ? fmt::count(mbs) + " MB/s" : fmt::fixed1(mbs / 1000) + " GB/s";
+        };
+        L.push_back(kv3(
+            "dram read", bw(m.dram_read_mbs), pal::sky,
+            "dram write", bw(m.dram_write_mbs), pal::good,
+            "dram total", bw(m.dram_read_mbs + m.dram_write_mbs), pal::text));
+    }
     L.push_back(verdict(av, avc));
     L.push_back(gap_row());
 

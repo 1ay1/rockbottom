@@ -33,11 +33,12 @@ struct CoreTableCfg {
     int  id_w = 3;        // widest id string in the table ("ALL", "127", "12·E")
     bool freq = false;    // any core reports a clock
     bool temp = false;    // any core reports a die temperature
+    bool power = false;   // any core reports its power
 };
 
 struct CoreCols {
     int gap = 1;
-    int id_w = 3, meter_w = 0, spark_w = 0, pct_w = 5, freq_w = 0, temp_w = 0;
+    int id_w = 3, meter_w = 0, spark_w = 0, pct_w = 5, freq_w = 0, temp_w = 0, power_w = 0;
 };
 
 inline CoreCols core_cols(int w, const CoreTableCfg& cfg) {
@@ -46,6 +47,7 @@ inline CoreCols core_cols(int w, const CoreTableCfg& cfg) {
     c.pct_w  = 5;                      // "100%" + a cell of air
     c.freq_w = cfg.freq ? 5 : 0;       // "3.90" (header carries the unit)
     c.temp_w = cfg.temp ? 4 : 0;       // "100"  (header carries the unit)
+    c.power_w = cfg.power ? 5 : 0;     // "12.34" (header carries the unit)
     const int W = std::max(1, w);
 
     // Total row width if the bar took `meter` cells and the spark `spark`.
@@ -57,10 +59,12 @@ inline CoreCols core_cols(int w, const CoreTableCfg& cfg) {
         if (spark > 0)  { ++cells; sum += spark; }
         if (c.freq_w)   { ++cells; sum += c.freq_w; }
         if (c.temp_w)   { ++cells; sum += c.temp_w; }
+        if (c.power_w)  { ++cells; sum += c.power_w; }
         return sum + c.gap * (cells - 1);
     };
 
     constexpr int kMeterMin = 6;   // below this a bar is decoration, not data
+    if (span(kMeterMin, 0) > W && c.power_w) c.power_w = 0;
     if (span(kMeterMin, 0) > W && c.temp_w) c.temp_w = 0;
     if (span(kMeterMin, 0) > W && c.freq_w) c.freq_w = 0;
 
@@ -88,7 +92,7 @@ struct CoreRow {
     maya::LitColor        id_c = pal::cpu_ac;
     double             load = 0;
     std::vector<float> hist;
-    std::string        freq, temp;
+    std::string        freq, temp, power;
     maya::LitColor        temp_c = pal::dim;
     bool               anchor = false;   // the ALL row: brighter ink, no dimming
 };
@@ -126,6 +130,10 @@ inline Element core_row_el(CoreRow d, CoreTableCfg cfg) {
             if (cc.temp_w)
                 row.push_back((text(d.temp) | nowrap | Bold | fgc(d.temp_c)
                                | width(cc.temp_w) | justify(Justify::End)).build());
+            if (cc.power_w)
+                row.push_back((text(d.power) | nowrap
+                               | fgc(d.anchor ? pal::label : pal::dim)
+                               | width(cc.power_w) | justify(Justify::End)).build());
             return (h(std::move(row)) | gap(cc.gap)).build();
         },
     }};
@@ -152,6 +160,7 @@ inline Element core_head_row(CoreTableCfg cfg) {
             row.push_back(cell("USE", cc.pct_w, true));
             if (cc.freq_w) row.push_back(cell("GHz", cc.freq_w, true));
             if (cc.temp_w) row.push_back(cell("\xc2\xb0" "C", cc.temp_w, true));
+            if (cc.power_w) row.push_back(cell("W", cc.power_w, true));
             return (h(std::move(row)) | gap(cc.gap)).build();
         },
     }};
@@ -260,12 +269,26 @@ inline std::vector<Element> cpu_body(const Snapshot& s, const Ctx& cx) {
         c.temp_c > 1 ? "package" : "", c.temp_c > 1 ? std::to_string(static_cast<int>(c.temp_c)) + " \xc2\xb0" "C" : "",
         load_color(std::clamp((c.temp_c - 40) / 50.0, 0.0, 1.0))));
     B.push_back(verdict(verdict_txt, vc));
+    // APU package power (amdgpu hwmon power1, which covers CPU + GPU + SoC).
+    if (c.package_w > 0)
+        B.push_back(kv("package power",
+            fmt::fixed1(c.package_w) + " W" +
+                (c.package_limit_w > 0 ? " of " + fmt::fixed1(c.package_limit_w) + " W limit" : "") +
+                (c.cpu_w > 0 ? ", cpu cores " + fmt::fixed1(c.cpu_w) + " W" : ""),
+            c.package_limit_w > 0 && c.package_w > c.package_limit_w * 0.9 ? pal::hot : pal::text));
+    // The firmware's chassis estimate; on laptops it, not the die, caps sustained power.
+    if (c.skin_c > 1)
+        B.push_back(kv("skin", fmt::fixed1(c.skin_c) + " \xc2\xb0" "C",
+                       load_color(std::clamp((c.skin_c - 30.0) / 20.0, 0.0, 1.0))));
     // Kernel-reported throttling, only when there's something to say.
+    const std::uint8_t heat = c.throttle.smu_causes & kThermalCauses;
+    const std::uint8_t budget = c.throttle.smu_causes & static_cast<std::uint8_t>(~kThermalCauses);
     if (c.throttle.active()) {
         std::string t = "\xe2\x96\xb2 thermal throttling \xe2\x80\x94 ";
         t += c.throttle.events > 0
             ? std::to_string(c.throttle.events) + " event" + (c.throttle.events == 1 ? "" : "s") + " in the last minute"
-            : std::string("cpu cooling engaged");
+            : heat ? throttle_causes_text(heat)
+                   : std::string("cpu cooling engaged");
         if (c.throttle.capped())
             t += ", capped at " + humanize_hz(c.throttle.cap);
         B.push_back(verdict(t, pal::crit));
@@ -273,6 +296,9 @@ inline std::vector<Element> cpu_body(const Snapshot& s, const Ctx& cx) {
         B.push_back(verdict("\xe2\x97\x8f throttled " + std::to_string(c.throttle.since_boot) +
                             "\xc3\x97 since boot, none in the last minute", pal::dim));
     }
+    // A power or current budget is the firmware doing its job, not heat.
+    if (budget)
+        B.push_back(verdict("\xe2\x97\x8f held at " + throttle_causes_text(budget), pal::hot));
     B.push_back(gap_row());
 
     // ── distribution across cores ────────────────────────────────────────────
@@ -347,6 +373,8 @@ inline std::vector<Element> cpu_body(const Snapshot& s, const Ctx& cx) {
     for (const CpuCore& core : c.cores) if (core.temp_c > 0) { have_core_temp = true; break; }
     bool have_freq = false;
     for (const CpuCore& core : c.cores) if (core.freq.value > 0) { have_freq = true; break; }
+    bool have_power = false;
+    for (const CpuCore& core : c.cores) if (core.power_w >= 0) { have_power = true; break; }
 
     // The id column is sized from the WIDEST id the table can contain, not
     // from a constant: a 4-thread laptop spends 3 cells, a 256-thread server
@@ -358,6 +386,7 @@ inline std::vector<Element> cpu_body(const Snapshot& s, const Ctx& cx) {
     cfg.id_w = std::max(3, hetero ? id_digits + 2 : id_digits);
     cfg.freq = have_freq;
     cfg.temp = have_core_temp;
+    cfg.power = have_power;
 
     {
         std::string chip = std::to_string(n) + (n == 1 ? " thread" : " threads");
@@ -399,6 +428,9 @@ inline std::vector<Element> cpu_body(const Snapshot& s, const Ctx& cx) {
                 all.temp_c = load_color(std::clamp((t - 40.0) / 50.0, 0.0, 1.0));
             }
         }
+        // The CPU's own total, which also covers the uncore the per-core
+        // slots leave out; summing the rows would count SMT siblings twice.
+        if (have_power && c.cpu_w > 0) all.power = fmt::fixed1(c.cpu_w);
         R.push_back(core_row_el(std::move(all), cfg));
     }
     // One core → one row. Everything is resolved to plain strings/colors here;
@@ -428,6 +460,7 @@ inline std::vector<Element> cpu_body(const Snapshot& s, const Ctx& cx) {
             d.temp = std::to_string(static_cast<int>(core.temp_c + 0.5f));
             d.temp_c = load_color(std::clamp((core.temp_c - 40.0) / 50.0, 0.0, 1.0));
         }
+        if (core.power_w >= 0) d.power = fmt::fixed2(core.power_w);
         return core_row_el(std::move(d), cfg);
     };
 

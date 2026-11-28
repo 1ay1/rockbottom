@@ -203,6 +203,9 @@ Snapshot Sampler::sample(SortKey sort, bool fast) {
     // temperatures are detail-pane data, not part of the first visible frame.
     // They land on the first real background tick a heartbeat later, exactly
     // like GPU/battery/ports.
+    // One gpu_metrics read per second feeds core temps, GPU power and CPU
+    // power alike; each read makes amdgpu fetch a fresh table from the SMU.
+    if (!fast && due(apu_at_, ms(1000))) sample_apu();
     if (!fast && due(sensors_at_, ms(2000))) { sensors_cache_.clear(); sample_sensors(sensors_cache_); }
     s.sensors = sensors_cache_;
     phase("sensors");
@@ -211,6 +214,10 @@ Snapshot Sampler::sample(SortKey sort, bool fast) {
     // cadence as temperatures.
     if (!fast && due(throttle_at_, ms(2000))) sample_throttle(throttle_cache_);
     s.cpu.throttle = throttle_cache_;
+    if (apu_now_) {
+        s.cpu.throttle.supported = true;
+        s.cpu.throttle.smu_causes = apu_causes_;
+    }
     phase("throttle");
 
     // SSD write-endurance (NVMe SMART ioctl) is a glacial figure — it moves
@@ -226,6 +233,13 @@ Snapshot Sampler::sample(SortKey sort, bool fast) {
     // Doing it HERE, once, means the UI never has to parse a sensor label and
     // every view (panel, drill-down, verdict) sees the same resolved figure.
     apply_core_temps(s.cpu, s.sensors);
+    if (apu_now_) {
+        s.cpu.cpu_w = apu_now_->cpu_w.value_or(0);
+        s.cpu.skin_c = apu_now_->skin_c.value_or(0);
+        s.mem.dram_read_mbs  = apu_now_->dram_read_mbs.value_or(-1);
+        s.mem.dram_write_mbs = apu_now_->dram_write_mbs.value_or(-1);
+        gpu_metrics::attribute_core_power(s.cpu, apu_now_->core_w, core_id_siblings_);
+    }
 
     // SNAPPY: the per-fd socket scan is the single most expensive collector and
     // listening ports change slowly, so refresh it on a wall-clock cadence
@@ -292,6 +306,9 @@ Snapshot Sampler::sample(SortKey sort, bool fast) {
     // top of this sample() (or carried over from a previous tick). No join here
     // — the worker runs across ticks and sample() never blocks on nvidia-smi.
     s.gpus = gpus_cache_;
+    gpu_metrics::attribute_apu_power(s.cpu, s.gpus, apu_card_,
+                                     apu_now_ ? apu_now_->gfx_w : std::nullopt,
+                                     apu_now_ ? apu_now_->vcn_busy : std::nullopt);
 
     s.verdict = judge(s, dt);
 

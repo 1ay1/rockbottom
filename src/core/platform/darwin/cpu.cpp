@@ -201,4 +201,7 @@ void Sampler::sample_cpu(CpuInfo& cpu, bool fast) {
 // macOS has no public throttle counters; leave it unsupported.
 void Sampler::sample_throttle(CpuThrottle& out) { out = {}; }
 
+// amdgpu gpu_metrics is Linux-only.
+void Sampler::sample_apu() { apu_now_.reset(); apu_prev_.reset(); apu_causes_ = 0; }
+
 }  // namespace rockbottom

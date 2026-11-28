@@ -30,11 +30,51 @@ struct CpuCore {
     Ratio                usage{};      // 0..1 busy fraction over the last interval
     Hertz                freq{};       // current clock, 0 if unknown
     float                temp_c = 0;   // this core's die temperature, 0 if unknown
+    double               power_w = -1; // its physical core's power (shared by SMT siblings), -1 if unknown
     CoreKind             kind = CoreKind::Unknown;   // performance / efficiency cluster
     int                  phys = -1;    // physical core id (SMT siblings share one), -1 unknown
     std::array<float, 48> history{};   // rolling load for the sparkline
     int                  hist_len = 0; // number of valid samples (grows to 48)
 };
+
+// Why the AMD SMU is holding the APU back, as it reports it. Bits of
+// CpuThrottle::smu_causes.
+enum class ThrottleCause : std::uint8_t {
+    Prochot, ThermalCore, ThermalGfx, ThermalSoc, PowerSustained, PowerFast, PowerSlow, Current,
+};
+inline constexpr std::array kThrottleCauses{
+    ThrottleCause::Prochot, ThrottleCause::ThermalCore, ThrottleCause::ThermalGfx, ThrottleCause::ThermalSoc,
+    ThrottleCause::PowerSustained, ThrottleCause::PowerFast, ThrottleCause::PowerSlow, ThrottleCause::Current,
+};
+[[nodiscard]] constexpr std::uint8_t cause_bit(ThrottleCause c) {
+    return static_cast<std::uint8_t>(1u << static_cast<unsigned>(c));
+}
+// PROCHOT and the temperature limits are heat; the rest are power/current budgets.
+inline constexpr std::uint8_t kThermalCauses =
+    cause_bit(ThrottleCause::Prochot) | cause_bit(ThrottleCause::ThermalCore) |
+    cause_bit(ThrottleCause::ThermalGfx) | cause_bit(ThrottleCause::ThermalSoc);
+
+[[nodiscard]] constexpr const char* throttle_cause_label(ThrottleCause c) {
+    switch (c) {
+    case ThrottleCause::Prochot:        return "PROCHOT";
+    case ThrottleCause::ThermalCore:    return "core temp limit";
+    case ThrottleCause::ThermalGfx:     return "GPU temp limit";
+    case ThrottleCause::ThermalSoc:     return "SoC temp limit";
+    case ThrottleCause::PowerSustained: return "sustained power limit (SPL)";
+    case ThrottleCause::PowerFast:      return "fast power limit (FPPT)";
+    case ThrottleCause::PowerSlow:      return "slow power limit (SPPT)";
+    case ThrottleCause::Current:        return "current limit (TDC/EDC)";
+    }
+    return "";
+}
+
+// "core temp limit, slow power limit (SPPT)" for the causes set in `mask`.
+inline std::string throttle_causes_text(std::uint8_t mask) {
+    std::string out;
+    for (ThrottleCause c : kThrottleCauses)
+        if (mask & cause_bit(c)) out += (out.empty() ? "" : ", ") + std::string(throttle_cause_label(c));
+    return out;
+}
 
 // Thermal throttling as the kernel reports it (Linux only for now). Window
 // figures cover the last minute; `since_boot` is the raw kernel counter.
@@ -46,7 +86,8 @@ struct CpuThrottle {
     std::uint64_t since_boot = 0;      // events since boot (worst cpu)
     Hertz         cap{}, max{};        // lowest scaling_max_freq vs that cpu's hw max
     int           cooling_cur = 0, cooling_max = 0;   // "Processor" cooling devices
-    bool active() const { return events > 0 || ms > 0 || cooling_cur > 0; }
+    std::uint8_t  smu_causes = 0;      // ThrottleCause bits engaged now (AMD APU SMU)
+    bool active() const { return events > 0 || ms > 0 || cooling_cur > 0 || (smu_causes & kThermalCauses); }
     bool capped() const { return cap.value > 0 && max.value > 0 && cap.value * 100 < max.value * 95; }
 };
 
@@ -71,6 +112,10 @@ struct CpuInfo {
     std::array<float, 96> total_history{};
     int                  total_hist_len = 0;
     float                temp_c = 0;    // package temperature, 0 if unavailable
+    double               package_w = 0;        // APU package (socket) power, 0 if unavailable
+    double               package_limit_w = 0;  // its PPT cap, 0 if unknown
+    double               cpu_w = 0;            // CPU cores' share of it (SMU), 0 if unavailable
+    float                skin_c = 0;           // chassis skin estimate (laptop APUs, SMU), 0 if unavailable
     CpuThrottle          throttle;
 };
 
@@ -98,6 +143,7 @@ struct MemInfo {
     double   numa_hint_faults_ps = 0;   // numa_hint_faults delta/sec
     std::array<float, 120> usage_history{};   // usage fraction ring (leak trend)
     int hist_len = 0;
+    double   dram_read_mbs = -1, dram_write_mbs = -1;   // DRAM bandwidth MB/s (AMD APU SMU), -1 unknown
     Ratio usage() const { return Ratio::of(used, total); }
     Ratio swap_usage() const { return Ratio::of(swap_used, swap_total); }
 };
@@ -372,12 +418,15 @@ struct GpuInfo {
     int                   fan_pct = -1;   // -1 if unavailable
     Ratio                 enc_usage{};    // encoder busy (NVENC)
     Ratio                 dec_usage{};    // decoder busy (NVDEC)
+    bool                  vcn_known = false; // AMD APU: video engine busy in vcn_usage
+    Ratio                 vcn_usage{};    // AMD VCN (encode + decode share one engine)
     std::string           pstate;         // perf state (P0..P8), if known
     std::array<float, 96> util_history{};
     int                   hist_len = 0;
     std::array<float, 96> mem_history{};
     int                   mem_hist_len = 0;
     std::vector<GpuProc>  procs;          // top VRAM consumers
+    int                   drm_card = -1;  // /sys/class/drm/cardN (AMD), -1 elsewhere
 };
 
 // A hardware temperature sensor (or fan). Populated from Linux /sys/class/hwmon

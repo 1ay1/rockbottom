@@ -100,6 +100,9 @@ inline std::vector<Element> gpu_body(const Snapshot& s, const Ctx& cx) {
             L.push_back(bar("encoder", g.enc_usage.v, "video encode (NVENC)", pal::teal, cx.wide ? 34 : 0));
             L.push_back(bar("decoder", g.dec_usage.v, "video decode (NVDEC)", pal::sky, cx.wide ? 34 : 0));
         }
+        // Gated on the table carrying the field, so an idle engine still shows.
+        if (g.vcn_known)
+            L.push_back(bar("video", g.vcn_usage.v, "encode + decode (VCN)", pal::teal, cx.wide ? 34 : 0));
         L.push_back(gap_row());
 
         // ── memory ──────────────────────────────────────────────────
@@ -129,7 +132,8 @@ inline std::vector<Element> gpu_body(const Snapshot& s, const Ctx& cx) {
                                  load_color(std::clamp((g.temp_c - 40) / 50.0, 0.0, 1.0))});
             if (g.power_w > 0)
                 cells.push_back({"power",
-                                 std::to_string(static_cast<int>(g.power_w + 0.5)) + "W" +
+                                 (g.power_w < 10 ? fmt::fixed1(g.power_w)
+                                                 : std::to_string(static_cast<int>(g.power_w + 0.5))) + "W" +
                                      (g.power_limit_w > 0
                                           ? " / " + std::to_string(static_cast<int>(g.power_limit_w + 0.5)) + "W"
                                           : ""),

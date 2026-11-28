@@ -444,6 +444,7 @@ void collect_amd(std::vector<GpuInfo>& out) {
 
         GpuInfo g;
         g.vendor = "AMD";
+        g.drm_card = i;
         // product_name comes from the kernel's amdgpu driver / the card's VBIOS
         // and reaches the detail pane; sanitize at the data boundary like every
         // other displayed string (a masked/crafted sysfs in a container is the
@@ -798,6 +799,28 @@ void Sampler::sample_gpu(std::vector<GpuInfo>& gpus, bool with_procs) {
         });
         if (ps.size() > 16) ps.resize(16);
     }
+}
+
+void Sampler::sample_apu() {
+    if (!apu_probed_) {
+        apu_probed_ = true;
+        // Card numbering is not stable (simpledrm often takes card0), and a
+        // discrete Radeon's format-1 table is no APU layout, so try each.
+        for (int i = 0; i < 8; ++i) {
+            const std::string dev = "/sys/class/drm/card" + std::to_string(i) + "/device";
+            if (trim(first_line(slurp(dev + "/vendor"))) != "0x1002") continue;
+            if (!gpu_metrics::layout_of(slurp(dev + "/gpu_metrics"))) continue;
+            const std::string mp1 = dev + "/ip_discovery/die/0/MP1/0/";
+            const auto field = [&](const char* f) { return std::atoi(trim(slurp(mp1 + f)).c_str()); };
+            apu_card_ = i;
+            apu_path_ = dev + "/gpu_metrics";
+            apu_smu_  = gpu_metrics::smu_path_of(field("major"), field("minor"), field("revision"));
+            break;
+        }
+    }
+    apu_prev_ = std::move(apu_now_);
+    apu_now_ = apu_card_ < 0 ? std::nullopt : gpu_metrics::decode(slurp(apu_path_), apu_smu_);
+    apu_causes_ = apu_now_ ? gpu_metrics::throttle_causes(*apu_now_, apu_prev_, apu_smu_) : 0;
 }
 
 }  // namespace rockbottom

@@ -709,6 +709,146 @@ void test_core_temps() {
         check(gpu_metrics::core_temps(v3).empty(), "a file longer than its layout yields nothing");
         check(gpu_metrics::core_temps("").empty(), "an unreadable file yields nothing");
     }
+
+    // Per-path power: the GFX slot is graphics power only on Van Gogh and
+    // smu14/15; elsewhere it is the CPU rail or unfilled, so it must not
+    // surface as GPU power.
+    {
+        using gpu_metrics::SmuPath;
+        const auto table = [](std::uint16_t size, std::uint8_t fmt, std::uint8_t cnt) {
+            std::string t(size, '\xFF');
+            t[0] = static_cast<char>(size & 0xFF);
+            t[1] = static_cast<char>(size >> 8);
+            t[2] = static_cast<char>(fmt);
+            t[3] = static_cast<char>(cnt);
+            return t;
+        };
+        const auto put = [](std::string& t, std::size_t off, std::uint32_t v, int bytes) {
+            for (int i = 0; i < bytes; ++i) t[off + static_cast<std::size_t>(i)] = static_cast<char>(v >> (8 * i));
+        };
+
+        std::string v21 = table(120, 2, 1);
+        put(v21, 46, 7300, 2);   // VDD rail on Rembrandt/Phoenix
+        for (SmuPath p : {SmuPath::YellowCarp, SmuPath::Smu13_0_4, SmuPath::Smu13_0_5, SmuPath::Renoir, SmuPath::Unknown}) {
+            const auto m = gpu_metrics::decode(v21, p);
+            check(m && !m->gfx_w, "v2_1 GFX slot is not GPU power on this path");
+        }
+        std::string v22 = table(128, 2, 2);
+        put(v22, 46, 2500, 2);
+        const auto deck = gpu_metrics::decode(v22, SmuPath::VanGogh);
+        check(deck && deck->gfx_w && std::abs(*deck->gfx_w - 2.5) < 1e-9, "Van Gogh GFX rail decodes in W");
+        put(v22, 46, 0xFFFF, 2);
+        check(!gpu_metrics::decode(v22, SmuPath::VanGogh)->gfx_w, "0xFFFF fill is no reading");
+
+        std::string v3 = table(264, 3, 0);
+        put(v3, 124, 213, 4);   // GZ302EA idle dump
+        const auto halo = gpu_metrics::decode(v3, SmuPath::Smu14_0_0);
+        check(halo && halo->gfx_w && std::abs(*halo->gfx_w - 0.213) < 1e-9, "smu14 GFX power at offset 124");
+        check(!gpu_metrics::decode(v3, SmuPath::VanGogh)->gfx_w, "a path never paired with v3_0 reads nothing");
+        check(!gpu_metrics::decode(table(264, 1, 3), SmuPath::Smu14_0_0), "a discrete table decodes to nothing");
+
+        // hwmon power1 is the package on the APU card only.
+        CpuInfo cpu;
+        std::vector<GpuInfo> gpus(2);
+        gpus[0].vendor = "AMD"; gpus[0].drm_card = 1; gpus[0].power_w = 6.157; gpus[0].power_limit_w = 86;
+        gpus[1].vendor = "AMD"; gpus[1].drm_card = 2; gpus[1].power_w = 120;  gpus[1].power_limit_w = 200;
+        gpu_metrics::attribute_apu_power(cpu, gpus, 1, 0.213);
+        check(std::abs(cpu.package_w - 6.157) < 1e-9 && cpu.package_limit_w == 86, "APU hwmon power moves to the CPU package");
+        check(std::abs(gpus[0].power_w - 0.213) < 1e-9 && gpus[0].power_limit_w == 0, "the iGPU keeps only its GFX power");
+        check(gpus[1].power_w == 120 && gpus[1].power_limit_w == 200, "a discrete Radeon keeps its own power");
+        gpus[0].power_w = 6.157;
+        gpu_metrics::attribute_apu_power(cpu, gpus, 1, std::nullopt);
+        check(gpus[0].power_w == 0, "no GFX figure on the path: the iGPU shows none");
+
+        // CPU power: the VDD rail sits in different slots per path.
+        std::string rmb = table(120, 2, 1);
+        put(rmb, 42, 1111, 2);   // average_cpu_power: unfilled on Rembrandt in reality
+        put(rmb, 46, 7300, 2);   // VDD rail
+        check(std::abs(*gpu_metrics::decode(rmb, SmuPath::Smu13_0_4)->cpu_w - 7.3) < 1e-9,
+              "Phoenix CPU power comes from the GFX slot (VDD rail)");
+        check(std::abs(*gpu_metrics::decode(rmb, SmuPath::Renoir)->cpu_w - 1.111) < 1e-9,
+              "Renoir CPU power comes from average_cpu_power");
+        std::string stx = table(264, 3, 0);
+        put(stx, 132, 98, 4);
+        check(std::abs(*gpu_metrics::decode(stx, SmuPath::Smu14_0_0)->cpu_w - 0.098) < 1e-9,
+              "smu14 CPU power is the all-core sum");
+
+        // Per-core power: filled slots land on both SMT siblings; 0xFF stays unknown.
+        put(stx, 136, 257, 2);   // core 0
+        put(stx, 138, 19, 2);    // core 1
+        CpuInfo cores;
+        cores.cores.resize(32);
+        std::unordered_map<int, std::vector<int>> sib;
+        for (int c = 0; c < 16; ++c) sib[c] = {c, c + 16};
+        gpu_metrics::attribute_core_power(cores, gpu_metrics::decode(stx, SmuPath::Smu14_0_0)->core_w, sib);
+        check(std::abs(cores.cores[16].power_w - 0.257) < 1e-9 && std::abs(cores.cores[1].power_w - 0.019) < 1e-9,
+              "core power reaches both SMT siblings");
+        check(cores.cores[2].power_w < 0, "an unfilled core-power slot stays unknown");
+
+        // v3_0 extras: the GZ302EA idle dump's skin, VCN and DRAM figures.
+        put(stx, 40, 3297, 2);
+        put(stx, 44, 0, 2);
+        put(stx, 94, 395, 2);
+        put(stx, 96, 61, 2);
+        const auto ex = gpu_metrics::decode(stx, SmuPath::Smu14_0_0);
+        check(ex->skin_c && std::abs(*ex->skin_c - 32.97f) < 0.01f, "skin temperature in centi-C");
+        check(ex->vcn_busy && *ex->vcn_busy == 0, "an idle video engine reads 0, not absent");
+        check(ex->dram_read_mbs == 395.0 && ex->dram_write_mbs == 61.0, "DRAM bandwidth in MB/s");
+        put(stx, 44, 4250, 2);   // 42.50% in smu14's centi-percent
+        const auto busy = gpu_metrics::decode(stx, SmuPath::Smu14_0_0);
+        check(busy->vcn_busy && std::abs(*busy->vcn_busy - 0.425) < 1e-9, "smu14 VCN busy is centi-percent");
+        check(!gpu_metrics::decode(stx, SmuPath::Smu15_0_0)->vcn_busy, "over 100% on a whole-percent path is rejected");
+        put(stx, 44, 42, 2);
+        check(std::abs(*gpu_metrics::decode(stx, SmuPath::Smu15_0_0)->vcn_busy - 0.42) < 1e-9, "smu15 VCN busy is percent");
+        put(stx, 44, 10001, 2);
+        check(!gpu_metrics::decode(stx, SmuPath::Smu14_0_0)->vcn_busy, "over 100% in centi-percent is rejected");
+        const auto v2x = gpu_metrics::decode(rmb, SmuPath::Smu13_0_4);
+        check(!v2x->skin_c && !v2x->vcn_busy && !v2x->dram_read_mbs, "v2 tables carry none of the v3 extras");
+
+        std::vector<GpuInfo> igpu(1);
+        igpu[0].vendor = "AMD"; igpu[0].drm_card = 0;
+        CpuInfo c2;
+        gpu_metrics::attribute_apu_power(c2, igpu, 0, std::nullopt, 0.4);
+        check(igpu[0].vcn_known && std::abs(igpu[0].vcn_usage.v - 0.4) < 1e-9, "VCN busy reaches the iGPU");
+    }
+
+    // Throttle causes.
+    {
+        using gpu_metrics::SmuPath;
+        using C = ThrottleCause;
+        // v2 bitmask: bits 0-8 shared; 9/10 are PROCHOT except on Van Gogh (TDC).
+        check(gpu_metrics::causes_of_status(1u << 2, SmuPath::Smu13_0_4) == cause_bit(C::PowerSlow), "bit 2 is SPPT");
+        check(gpu_metrics::causes_of_status(1u << 4, SmuPath::Renoir) == cause_bit(C::ThermalCore), "bit 4 is core temp");
+        check(gpu_metrics::causes_of_status(1u << 9, SmuPath::YellowCarp) == cause_bit(C::Prochot), "bit 9 is PROCHOT");
+        check(gpu_metrics::causes_of_status(1u << 9, SmuPath::VanGogh) == cause_bit(C::Current), "Van Gogh bit 9 is TDC");
+        check(gpu_metrics::causes_of_status(1u << 12, SmuPath::VanGogh) == 0, "Van Gogh has no bit 12");
+        check(gpu_metrics::causes_of_status(0, SmuPath::Renoir) == 0, "no bits, no causes");
+
+        // v3 residencies: cumulative, so only counters that moved count.
+        gpu_metrics::ApuMetrics a{}, b{};
+        a.has_residency = b.has_residency = true;
+        a.residency = {20008, 215435, 192388, 496205, 2973, 0, 0};   // GZ302EA idle dump
+        b.residency = a.residency;
+        check(gpu_metrics::throttle_causes(b, a, SmuPath::Smu14_0_0) == 0,
+              "nonzero but unchanged counters are history, not throttling");
+        b.residency[3] += 50;   // sppt
+        b.residency[4] += 50;   // thm_core
+        check(gpu_metrics::throttle_causes(b, a, SmuPath::Smu14_0_0) ==
+                  (cause_bit(C::PowerSlow) | cause_bit(C::ThermalCore)),
+              "moved counters name their causes");
+        check(gpu_metrics::throttle_causes(b, std::nullopt, SmuPath::Smu14_0_0) == 0,
+              "first read has no baseline");
+        a.residency[4] = b.residency[4] = 0xFFFFFFFFu;   // smu15 leaves thm_core unset
+        check(gpu_metrics::throttle_causes(b, a, SmuPath::Smu15_0_0) == cause_bit(C::PowerSlow),
+              "an unfilled counter is ignored");
+
+        CpuThrottle th;
+        th.smu_causes = cause_bit(C::PowerSlow);
+        check(!th.active(), "a power limit alone is not thermal throttling");
+        th.smu_causes |= cause_bit(C::Prochot);
+        check(th.active(), "PROCHOT is thermal throttling");
+        check(throttle_causes_text(th.smu_causes) == "PROCHOT, slow power limit (SPPT)", "causes read in enum order");
+    }
 }
 
 // evidence: witnesses
@@ -720,6 +860,29 @@ static_assert(package_rank("Tccd1") == kNotPackage);
 static_assert(package_rank("Core 0") == kNotPackage);
 static_assert(package_rank("acpitz") == kNotPackage);
 static_assert(package_rank("") == kNotPackage);
+
+// evidence: witnesses (every MP1 version amdgpu_smu.c dispatches to an APU path)
+static_assert(gpu_metrics::smu_path_of(12, 0, 0) == gpu_metrics::SmuPath::Renoir);
+static_assert(gpu_metrics::smu_path_of(12, 0, 1) == gpu_metrics::SmuPath::Renoir);
+static_assert(gpu_metrics::smu_path_of(11, 5, 0) == gpu_metrics::SmuPath::VanGogh);
+static_assert(gpu_metrics::smu_path_of(11, 5, 2) == gpu_metrics::SmuPath::VanGogh);
+static_assert(gpu_metrics::smu_path_of(13, 0, 1) == gpu_metrics::SmuPath::YellowCarp);
+static_assert(gpu_metrics::smu_path_of(13, 0, 3) == gpu_metrics::SmuPath::YellowCarp);
+static_assert(gpu_metrics::smu_path_of(13, 0, 8) == gpu_metrics::SmuPath::YellowCarp);
+static_assert(gpu_metrics::smu_path_of(13, 0, 4) == gpu_metrics::SmuPath::Smu13_0_4);
+static_assert(gpu_metrics::smu_path_of(13, 0, 11) == gpu_metrics::SmuPath::Smu13_0_4);
+static_assert(gpu_metrics::smu_path_of(13, 0, 5) == gpu_metrics::SmuPath::Smu13_0_5);
+static_assert(gpu_metrics::smu_path_of(14, 0, 0) == gpu_metrics::SmuPath::Smu14_0_0);
+static_assert(gpu_metrics::smu_path_of(14, 0, 1) == gpu_metrics::SmuPath::Smu14_0_0);
+static_assert(gpu_metrics::smu_path_of(14, 0, 4) == gpu_metrics::SmuPath::Smu14_0_0);
+static_assert(gpu_metrics::smu_path_of(14, 0, 5) == gpu_metrics::SmuPath::Smu14_0_0);
+static_assert(gpu_metrics::smu_path_of(15, 0, 0) == gpu_metrics::SmuPath::Smu15_0_0);
+static_assert(gpu_metrics::smu_path_of(15, 0, 5) == gpu_metrics::SmuPath::Smu15_0_0);
+static_assert(gpu_metrics::smu_path_of(15, 0, 9) == gpu_metrics::SmuPath::Smu15_0_0);
+// evidence: witnesses (discrete parts; a missing ip_discovery reads as 0.0.0)
+static_assert(gpu_metrics::smu_path_of(13, 0, 0) == gpu_metrics::SmuPath::Unknown);
+static_assert(gpu_metrics::smu_path_of(14, 0, 2) == gpu_metrics::SmuPath::Unknown);
+static_assert(gpu_metrics::smu_path_of(0, 0, 0) == gpu_metrics::SmuPath::Unknown);
 
 }  // namespace
 
