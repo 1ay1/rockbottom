@@ -818,7 +818,9 @@ void Sampler::sample_apu() {
             break;
         }
     }
+    apu_prev_ = std::move(apu_now_);
     apu_now_ = apu_card_ < 0 ? std::nullopt : gpu_metrics::decode(slurp(apu_path_), apu_smu_);
+    apu_causes_ = apu_now_ ? gpu_metrics::throttle_causes(*apu_now_, apu_prev_, apu_smu_) : 0;
 }
 
 }  // namespace rockbottom

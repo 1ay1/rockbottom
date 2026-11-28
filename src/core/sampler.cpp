@@ -214,6 +214,10 @@ Snapshot Sampler::sample(SortKey sort, bool fast) {
     // cadence as temperatures.
     if (!fast && due(throttle_at_, ms(2000))) sample_throttle(throttle_cache_);
     s.cpu.throttle = throttle_cache_;
+    if (apu_now_) {
+        s.cpu.throttle.supported = true;
+        s.cpu.throttle.smu_causes = apu_causes_;
+    }
     phase("throttle");
 
     // SSD write-endurance (NVMe SMART ioctl) is a glacial figure — it moves
@@ -229,6 +233,10 @@ Snapshot Sampler::sample(SortKey sort, bool fast) {
     // Doing it HERE, once, means the UI never has to parse a sensor label and
     // every view (panel, drill-down, verdict) sees the same resolved figure.
     apply_core_temps(s.cpu, s.sensors);
+    if (apu_now_) {
+        s.cpu.cpu_w = apu_now_->cpu_w.value_or(0);
+        gpu_metrics::attribute_core_power(s.cpu, apu_now_->core_w, core_id_siblings_);
+    }
 
     // SNAPPY: the per-fd socket scan is the single most expensive collector and
     // listening ports change slowly, so refresh it on a wall-clock cadence

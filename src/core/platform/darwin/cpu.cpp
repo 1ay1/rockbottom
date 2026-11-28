@@ -202,6 +202,6 @@ void Sampler::sample_cpu(CpuInfo& cpu, bool fast) {
 void Sampler::sample_throttle(CpuThrottle& out) { out = {}; }
 
 // amdgpu gpu_metrics is Linux-only.
-void Sampler::sample_apu() { apu_now_.reset(); }
+void Sampler::sample_apu() { apu_now_.reset(); apu_prev_.reset(); apu_causes_ = 0; }
 
 }  // namespace rockbottom

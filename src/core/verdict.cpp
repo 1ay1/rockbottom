@@ -229,6 +229,9 @@ Verdict Sampler::judge(const Snapshot& s, double dt) const {
         if (th.cooling_cur > 0)
             ev += (ev.empty() ? "" : "; ") + std::string("cpu cooling at ") +
                   std::to_string(th.cooling_cur) + "/" + std::to_string(th.cooling_max);
+        if (th.smu_causes & kThermalCauses)
+            ev += (ev.empty() ? "" : "; ") + std::string("firmware reports ") +
+                  throttle_causes_text(th.smu_causes & kThermalCauses);
         if (th.capped())
             ev += "; clock capped at " + humanize_hz(th.cap) + " of " + humanize_hz(th.max);
         if (s.cpu.temp_c > 1) ev += " at " + fmt_1(s.cpu.temp_c) + "°C";

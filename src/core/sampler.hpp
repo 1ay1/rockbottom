@@ -220,6 +220,8 @@ private:
     std::string                           apu_path_;
     gpu_metrics::SmuPath                  apu_smu_ = gpu_metrics::SmuPath::Unknown;
     std::optional<gpu_metrics::ApuMetrics> apu_now_;
+    std::optional<gpu_metrics::ApuMetrics> apu_prev_;   // for residency deltas
+    std::uint8_t                          apu_causes_ = 0;
     std::chrono::steady_clock::time_point apu_at_{};
     sys::FdList                           freq_fds_;   // per-core cur_freq, kept open
 

@@ -759,6 +759,69 @@ void test_core_temps() {
         gpus[0].power_w = 6.157;
         gpu_metrics::attribute_apu_power(cpu, gpus, 1, std::nullopt);
         check(gpus[0].power_w == 0, "no GFX figure on the path: the iGPU shows none");
+
+        // CPU power: the VDD rail sits in different slots per path.
+        std::string rmb = table(120, 2, 1);
+        put(rmb, 42, 1111, 2);   // average_cpu_power: unfilled on Rembrandt in reality
+        put(rmb, 46, 7300, 2);   // VDD rail
+        check(std::abs(*gpu_metrics::decode(rmb, SmuPath::Smu13_0_4)->cpu_w - 7.3) < 1e-9,
+              "Phoenix CPU power comes from the GFX slot (VDD rail)");
+        check(std::abs(*gpu_metrics::decode(rmb, SmuPath::Renoir)->cpu_w - 1.111) < 1e-9,
+              "Renoir CPU power comes from average_cpu_power");
+        std::string stx = table(264, 3, 0);
+        put(stx, 132, 98, 4);
+        check(std::abs(*gpu_metrics::decode(stx, SmuPath::Smu14_0_0)->cpu_w - 0.098) < 1e-9,
+              "smu14 CPU power is the all-core sum");
+
+        // Per-core power: filled slots land on both SMT siblings; 0xFF stays unknown.
+        put(stx, 136, 257, 2);   // core 0
+        put(stx, 138, 19, 2);    // core 1
+        CpuInfo cores;
+        cores.cores.resize(32);
+        std::unordered_map<int, std::vector<int>> sib;
+        for (int c = 0; c < 16; ++c) sib[c] = {c, c + 16};
+        gpu_metrics::attribute_core_power(cores, gpu_metrics::decode(stx, SmuPath::Smu14_0_0)->core_w, sib);
+        check(std::abs(cores.cores[16].power_w - 0.257) < 1e-9 && std::abs(cores.cores[1].power_w - 0.019) < 1e-9,
+              "core power reaches both SMT siblings");
+        check(cores.cores[2].power_w < 0, "an unfilled core-power slot stays unknown");
+    }
+
+    // Throttle causes.
+    {
+        using gpu_metrics::SmuPath;
+        using C = ThrottleCause;
+        // v2 bitmask: bits 0-8 shared; 9/10 are PROCHOT except on Van Gogh (TDC).
+        check(gpu_metrics::causes_of_status(1u << 2, SmuPath::Smu13_0_4) == cause_bit(C::PowerSlow), "bit 2 is SPPT");
+        check(gpu_metrics::causes_of_status(1u << 4, SmuPath::Renoir) == cause_bit(C::ThermalCore), "bit 4 is core temp");
+        check(gpu_metrics::causes_of_status(1u << 9, SmuPath::YellowCarp) == cause_bit(C::Prochot), "bit 9 is PROCHOT");
+        check(gpu_metrics::causes_of_status(1u << 9, SmuPath::VanGogh) == cause_bit(C::Current), "Van Gogh bit 9 is TDC");
+        check(gpu_metrics::causes_of_status(1u << 12, SmuPath::VanGogh) == 0, "Van Gogh has no bit 12");
+        check(gpu_metrics::causes_of_status(0, SmuPath::Renoir) == 0, "no bits, no causes");
+
+        // v3 residencies: cumulative, so only counters that moved count.
+        gpu_metrics::ApuMetrics a{}, b{};
+        a.has_residency = b.has_residency = true;
+        a.residency = {20008, 215435, 192388, 496205, 2973, 0, 0};   // GZ302EA idle dump
+        b.residency = a.residency;
+        check(gpu_metrics::throttle_causes(b, a, SmuPath::Smu14_0_0) == 0,
+              "nonzero but unchanged counters are history, not throttling");
+        b.residency[3] += 50;   // sppt
+        b.residency[4] += 50;   // thm_core
+        check(gpu_metrics::throttle_causes(b, a, SmuPath::Smu14_0_0) ==
+                  (cause_bit(C::PowerSlow) | cause_bit(C::ThermalCore)),
+              "moved counters name their causes");
+        check(gpu_metrics::throttle_causes(b, std::nullopt, SmuPath::Smu14_0_0) == 0,
+              "first read has no baseline");
+        a.residency[4] = b.residency[4] = 0xFFFFFFFFu;   // smu15 leaves thm_core unset
+        check(gpu_metrics::throttle_causes(b, a, SmuPath::Smu15_0_0) == cause_bit(C::PowerSlow),
+              "an unfilled counter is ignored");
+
+        CpuThrottle th;
+        th.smu_causes = cause_bit(C::PowerSlow);
+        check(!th.active(), "a power limit alone is not thermal throttling");
+        th.smu_causes |= cause_bit(C::Prochot);
+        check(th.active(), "PROCHOT is thermal throttling");
+        check(throttle_causes_text(th.smu_causes) == "PROCHOT, slow power limit (SPPT)", "causes read in enum order");
     }
 }
 

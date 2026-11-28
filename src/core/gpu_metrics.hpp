@@ -23,6 +23,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <unordered_map>
 #include <vector>
 
 namespace rockbottom::gpu_metrics {
@@ -133,15 +134,115 @@ enum class SmuPath : std::uint8_t {
 }
 
 struct ApuMetrics {
-    std::vector<Sensor>   core_temps;
-    std::optional<double> gfx_w;
+    std::vector<Sensor>                core_temps;
+    std::optional<double>              gfx_w;
+    std::optional<double>              cpu_w;      // CPU cores (VDD rail or all-core sum)
+    std::vector<std::optional<double>> core_w;     // per physical-core slot, W
+    std::optional<std::uint32_t>       throttle_status;   // v2: firmware bitmask, instantaneous
+    std::array<std::uint32_t, 7>       residency{};       // v3: cumulative counters, see below
+    bool                               has_residency = false;
 };
+
+// CPU power in W. Renoir/Van Gogh fill average_cpu_power with the VDD rail;
+// Rembrandt/Phoenix/Mendocino put that same rail in the GFX slot; smu14/15
+// report the all-core sum.
+[[nodiscard]] constexpr std::optional<double> cpu_w(std::string_view t, const Layout& l, SmuPath p) {
+    switch (p) {
+    case SmuPath::Renoir:
+    case SmuPath::VanGogh:
+        return l.format == 2 ? mw16(t, 42) : std::nullopt;
+    case SmuPath::YellowCarp:
+    case SmuPath::Smu13_0_4:
+    case SmuPath::Smu13_0_5:
+        return l.format == 2 ? mw16(t, 46) : std::nullopt;
+    case SmuPath::Smu14_0_0:
+    case SmuPath::Smu15_0_0:
+        return l.format == 3 ? mw32(t, 132) : std::nullopt;
+    case SmuPath::Unknown:
+        return std::nullopt;
+    }
+    return std::nullopt;
+}
+
+// average_core_power[] means the same on every path that fills it (mW per
+// core); unfilled slots keep the 0xFF fill (Mendocino: all; Van Gogh: 4 of 8).
+[[nodiscard]] inline std::vector<std::optional<double>> core_w(std::string_view t, const Layout& l) {
+    const std::size_t off = l.format == 3 ? 136 : 48;
+    std::vector<std::optional<double>> out;
+    for (int n = 0; n < l.cores; ++n) out.push_back(mw16(t, off + 2 * static_cast<std::size_t>(n)));
+    return out;
+}
 
 // Nothing for a table that is not a known APU layout.
 [[nodiscard]] inline std::optional<ApuMetrics> decode(std::string_view table, SmuPath path) {
     const std::optional<Layout> l = layout_of(table);
     if (!l) return std::nullopt;
-    return ApuMetrics{core_temps(table), gfx_w(table, *l, path)};
+    ApuMetrics m{core_temps(table), gfx_w(table, *l, path), cpu_w(table, *l, path), core_w(table, *l), {}, {}, false};
+    if (l->format == 2) {
+        const std::uint32_t st = le_u32_at(table, 108);
+        if (st != 0xFFFFFFFFu) m.throttle_status = st;
+    } else {
+        for (std::size_t i = 0; i < m.residency.size(); ++i) m.residency[i] = le_u32_at(table, 228 + 4 * i);
+        m.has_residency = true;
+    }
+    return m;
+}
+
+// v2 ThrottlerStatus bits from the firmware headers (smu12_driver_if.h,
+// smu13_driver_if_*.h, smu11_driver_if_vangogh.h). Bits 0-8 agree on every
+// path; 9-12 are PROCHOT/EDC except on Van Gogh, where 9-10 are TDC.
+[[nodiscard]] constexpr std::uint8_t causes_of_status(std::uint32_t st, SmuPath p) {
+    using C = ThrottleCause;
+    constexpr std::array<C, 9> common{C::PowerSustained, C::PowerFast, C::PowerSlow, C::PowerSlow,
+                                       C::ThermalCore, C::ThermalGfx, C::ThermalSoc, C::Current, C::Current};
+    constexpr std::array<C, 4> upper{C::Prochot, C::Prochot, C::Current, C::Current};
+    std::uint8_t m = 0;
+    for (std::size_t b = 0; b < common.size(); ++b)
+        if (st >> b & 1u) m |= cause_bit(common[b]);
+    for (std::size_t b = 0; b < upper.size(); ++b) {
+        if (!(st >> (9 + b) & 1u)) continue;
+        if (p == SmuPath::VanGogh) { if (b < 2) m |= cause_bit(C::Current); }
+        else m |= cause_bit(upper[b]);
+    }
+    return m;
+}
+
+// v3 throttle_residency_{prochot,spl,fppt,sppt,thm_core,thm_gfx,thm_soc}: the
+// firmware increments each on every table update while that limit is engaged,
+// so a counter that moved since the previous read is engaged now.
+inline constexpr std::array<ThrottleCause, 7> kResidencyCauses{
+    ThrottleCause::Prochot, ThrottleCause::PowerSustained, ThrottleCause::PowerFast, ThrottleCause::PowerSlow,
+    ThrottleCause::ThermalCore, ThrottleCause::ThermalGfx, ThrottleCause::ThermalSoc,
+};
+
+[[nodiscard]] inline std::uint8_t throttle_causes(const ApuMetrics& now, const std::optional<ApuMetrics>& prev,
+                                                  SmuPath p) {
+    if (now.throttle_status) return causes_of_status(*now.throttle_status, p);
+    if (!now.has_residency || !prev || !prev->has_residency) return 0;
+    std::uint8_t m = 0;
+    for (std::size_t i = 0; i < kResidencyCauses.size(); ++i) {
+        const std::uint32_t a = prev->residency[i], b = now.residency[i];
+        if (a == 0xFFFFFFFFu || b == 0xFFFFFFFFu) continue;   // unfilled (smu15: thm_core/gfx)
+        if (b != a) m |= cause_bit(kResidencyCauses[i]);
+    }
+    return m;
+}
+
+// Slot n is the physical core with kernel core_id n; SMT siblings share it.
+inline void attribute_core_power(CpuInfo& cpu, const std::vector<std::optional<double>>& slots,
+                                 const std::unordered_map<int, std::vector<int>>& core_id_siblings) {
+    const int n = static_cast<int>(cpu.cores.size());
+    for (CpuCore& c : cpu.cores) c.power_w = -1;
+    for (int s = 0; s < static_cast<int>(slots.size()); ++s) {
+        if (!slots[static_cast<std::size_t>(s)]) continue;
+        const double w = *slots[static_cast<std::size_t>(s)];
+        if (auto it = core_id_siblings.find(s); it != core_id_siblings.end()) {
+            for (int lg : it->second)
+                if (lg >= 0 && lg < n) cpu.cores[static_cast<std::size_t>(lg)].power_w = w;
+        } else if (core_id_siblings.empty() && s < n) {
+            cpu.cores[static_cast<std::size_t>(s)].power_w = w;
+        }
+    }
 }
 
 // On an APU amdgpu's hwmon power1 is the whole package (amdgpu_pm.c: "On APUs
