@@ -205,9 +205,11 @@ private:
     // per logical cpu forever, on exactly the machines that have the most
     // cores. Whether a cpufreq driver is bound doesn't change at runtime.
     bool                                  cpufreq_missing_ = false;
-    // No usable strix_halo_smu table (module absent or other layout); settled
-    // on the first sensor tick, like cpufreq_missing_.
-    bool                                  smu_missing_ = false;
+    // Where per-core CPU temperatures come from, settled on the first sensor
+    // tick: the first source that yields a reading wins for the process life.
+    enum class CoreTempSource : std::uint8_t { Unprobed, None, StrixHaloSmu, GpuMetrics };
+    CoreTempSource                        core_temp_src_ = CoreTempSource::Unprobed;
+    std::string                           gpu_metrics_path_;
     sys::FdList                           freq_fds_;   // per-core cur_freq, kept open
 
     // ── Cross-tick delta state ──
