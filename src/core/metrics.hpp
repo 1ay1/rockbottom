@@ -307,6 +307,7 @@ struct Battery {
     // Rich fields — populated where the source exposes them (Termux:API does;
     // most Linux sysfs does too). Sentinels mean "unknown", panes omit them.
     double current_ma = 0.0;    // instantaneous current; <0 discharging, >0 charging
+    double voltage_v = 0.0;     // terminal voltage, 0 if unknown
     int    cycles = -1;         // charge cycle count, -1 if unknown
     std::string health;         // "GOOD" / "OVERHEAT" / "DEAD" / …, empty if unknown
     std::string plug;           // "AC" / "USB" / "WIRELESS" / "" (unplugged)

@@ -83,6 +83,9 @@ void Sampler::sample_battery(Battery& b) {
             // current_now is microamps (sign varies by platform); to milliamps.
             std::string cur = first_line(slurp(base + "/current_now"));
             if (!cur.empty()) b.current_ma = std::atof(cur.c_str()) / 1000.0;
+            // voltage_now is microvolts in both the charge_* and energy_* ABIs.
+            std::string volt = first_line(slurp(base + "/voltage_now"));
+            if (!volt.empty()) b.voltage_v = std::atof(volt.c_str()) / 1e6;
             ::closedir(d);
             return;
         }
