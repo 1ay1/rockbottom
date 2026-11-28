@@ -84,7 +84,7 @@ jobs:
             # installed for that static runtime, which clang links against.
             apk add --no-cache \
               build-base g++ gcc musl-dev cmake ninja \
-              clang22 lld libgcc
+              clang22 lld libgcc linux-headers
             export CC=clang-22 CXX=clang++-22
             # -DRB_STANDALONE=ON asks for a static link; on the musl toolchain
             # that actually delivers one. State it explicitly so a future flip
