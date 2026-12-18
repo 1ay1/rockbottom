@@ -254,8 +254,10 @@ private:
         {
             auto chip = [&](const char* label, ThemeMode mm) {
                 const bool act = mode_ == mm;
+                // native draws dim ink and the groove in the same slot (bright black): label ink there
+                const maya::LitColor ink = pal::dim == pal::track ? pal::label : pal::dim;
                 return (text(std::string(" ") + label + " ") | nowrap
-                        | fgc(act ? pal::bg : pal::dim)
+                        | fgc(act ? pal::bg : ink)
                         | bgc(act ? pal::proc_ac : pal::track)
                         | hit(hit_theme_mode(static_cast<std::uint32_t>(mm)))).build();
             };
