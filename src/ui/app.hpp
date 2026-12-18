@@ -944,8 +944,12 @@ struct App {
         m.refresh_ms = cfg.refresh_ms;
         m.filter     = cfg.filter;
         // Apply the saved/CLI theme (falls back to native if the name is stale).
-        if (int ti = ui::theme_resolve(cfg.theme); ti >= 0)
-            ui::set_theme(static_cast<std::size_t>(ti));
+        // Always set, native too: its surfaces are measured from the
+        // terminal's colours, which arrived after g_active's static init.
+        {
+            const int ti = ui::theme_resolve(cfg.theme);
+            ui::set_theme(static_cast<std::size_t>(ti >= 0 ? ti : 0));
+        }
         // Rehydrate the recently-used list. Names that no longer resolve (a
         // maya bump dropped or renamed a scheme) are skipped rather than
         // faulted — a stale favourite should cost you that one entry, not the

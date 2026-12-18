@@ -339,7 +339,7 @@ struct Rgb { double r, g, b; };  // channels in 0..255
 // maya scheme pointer and materialise an rb Theme on first read. The picker
 // scrolling through the list warms only the rows it paints.
 [[nodiscard]] inline Theme native_theme() {
-    return Theme{"native",
+    Theme t{"native",
         C::default_color(), C::default_color(), C::bright_black(),
         C::bright_black(), C::bright_black(), C::bright_black(),
         // grid: plain `black`, not bright_black. It is the one ANSI slot
@@ -355,6 +355,37 @@ struct Rgb { double r, g, b; };  // channels in 0..255
         C::bright_magenta(), C::bright_yellow(),
         C::blue(), C::magenta(), C::cyan(), C::green(),
         C::bright_green(), C::bright_magenta()};
+
+    // SURFACES from the terminal's real colours. ANSI has no slot that is a
+    // quiet surface in every scheme: bright black is the DIM-TEXT colour
+    // (fish suggestions, comments), so in most schemes it sits 3-4:1 off the
+    // paper and a selected row, header band or meter groove filled with it
+    // is a grey slab — with dim text, also bright black, vanishing into it.
+    // Black is no better: many schemes set it to the paper itself (Atom One
+    // Dark), where a black selection is invisible. So when the terminal told
+    // us its colours (maya asks OSC 10/11/4 at startup, truecolor only), the
+    // surfaces are tints of ITS paper toward ITS ink — the same steps every
+    // projected theme uses — and the canvas, the hues and the ink stay the
+    // user's own named colours. Without an answer: the named fallback above.
+    const auto& tc = maya::theme::terminal_colors();
+    if (!tc.have_fgbg) return t;
+    const Rgb bg = chan(tc.bg), fg = chan(tc.fg);
+    auto up = [&](double k) { return from_rgb(lerp(bg, fg, k)); };
+    t.track  = up(0.14);
+    t.rail   = up(0.16);
+    t.sel_bg = up(0.20);
+    t.grid   = up(0.09);
+    // Dim ink is the user's bright black wherever it reads on those surfaces;
+    // a scheme that keeps bright black nearly at the paper (a quiet 1.5:1
+    // kitty theme) gets ink measured off its own fg instead, so a label on a
+    // selected row or chip never disappears.
+    if (tc.have_palette & (1u << 8)) {
+        if (maya::theme::detail::contrast(tc.palette[8], t.sel_bg) < 2.0) {
+            t.dim   = from_rgb(lerp(fg, bg, 0.52));
+            t.faint = from_rgb(lerp(fg, bg, 0.66));
+        }
+    }
+    return t;
 }
 
 // One deck slot: a name, and where its colours come from.
@@ -381,6 +412,13 @@ inline const std::vector<Slot>& deck() {
     static std::vector<Theme> cache(deck().size());
     static std::vector<char>  built(deck().size(), 0);
     if (i >= deck().size()) i = 0;
+    // native is rebuilt on every read: it is measured from the terminal's
+    // reply, which lands after static init (g_active below) has run
+    if (i == 0) {
+        cache[0] = native_theme();
+        built[0] = 1;
+        return cache[0];
+    }
     if (!built[i]) {
         const Slot& s = deck()[i];
         cache[i] = s.scheme ? project_theme(s.name, *s.scheme) : native_theme();
