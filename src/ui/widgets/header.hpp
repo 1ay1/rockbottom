@@ -43,6 +43,10 @@ public:
                 {"▁", "▂", "▃", "▄", "▅", "▆", "▇", "█"};
             const int start = len > kCells ? len - kCells : 0;
             const int shown = std::max(0, len - start);
+            // One ramp, ends included (maya::Gradient measures native stops),
+            // so a terminal that draws bold magenta as bright magenta can't
+            // make the ends brighter than the middle.
+            const auto ramp = Gradient::two(pal::mauve, pal::blue);
             for (int i = 0; i < kCells; ++i) {
                 std::size_t off = content.size();
                 float v = 0.05f;
@@ -52,7 +56,7 @@ public:
                 content += kBars[std::clamp(static_cast<int>(v * 7.0f + 0.5f), 0, 7)];
                 const double t = kCells > 1 ? static_cast<double>(i) / (kCells - 1) : 0.0;
                 runs.push_back({off, content.size() - off,
-                                Style{}.with_fg(mix(pal::mauve, pal::blue, t)).with_bold()});
+                                Style{}.with_fg(ramp.at(static_cast<float>(t))).with_bold()});
             }
             return Element{TextElement{.content = std::move(content), .style = {},
                                        .wrap = TextWrap::NoWrap, .runs = std::move(runs)}};
