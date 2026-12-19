@@ -377,12 +377,13 @@ struct Rgb { double r, g, b; };  // channels in 0..255
     t.grid   = up(0.09);
     // Dim ink is the user's bright black wherever it reads on those surfaces;
     // a scheme that keeps bright black nearly at the paper (a quiet 1.5:1
-    // kitty theme) gets ink measured off its own fg instead, so a label on a
-    // selected row or chip never disappears.
+    // kitty theme) gets the terminal's own dimming of its text colour
+    // instead (white, faint: SGR 2), so a label on a selected row or chip
+    // never disappears and the dimming is still the terminal's.
     if (tc.have_palette & (1u << 8)) {
         if (maya::theme::detail::contrast(tc.palette[8], t.sel_bg) < 2.0) {
-            t.dim   = from_rgb(lerp(fg, bg, 0.52));
-            t.faint = from_rgb(lerp(fg, bg, 0.66));
+            t.dim   = C::white().faint();
+            t.faint = C::white().faint();
         }
     }
     return t;
@@ -739,21 +740,14 @@ inline maya::LitColor& gpu_ac   = g_active.gpu_ac;
 inline maya::LitColor& proc_ac  = g_active.proc_ac;
 }  // namespace pal
 
-// A "blend" picks one endpoint by which side of the midpoint t falls on — but
-// when BOTH colors are truecolor (the RGB themes), interpolate for real so
-// subtle tints (mix(dim, bg, 0.35)) read as intended instead of snapping.
-// Blend two palette colors. Delegates to maya's anim::lerp, which is the same
-// componentwise interpolation this used to hand-roll PLUS one guard we were
-// missing: it blends only when BOTH endpoints have real channels, and snaps to
-// the nearer endpoint otherwise.
-//
-// That guard matters. On a Named color, r() is the palette INDEX and g()/b()
-// are zero, so the old arithmetic turned bright_black (Named 8) into
-// rgb(8,0,0) — a near-black triple, invisible on a dark terminal. Under the
-// `native` theme, where every slot is deliberately Named so the user's own
-// palette reaches the screen, every mix() was producing exactly that. An
-// effect that cannot be computed has to become no effect, never a computed
-// wrong answer.
+// Blend two palette colours: maya::anim::lerp. Two colours with channels
+// (every projected theme) blend in OKLab. Under `native` (Named slots,
+// Default canvas) maya measures each end against the colours the terminal
+// reported at startup and blends those, so the graph's depth, faded
+// sparklines and tints are the same gradients, made of the user's own
+// palette; with no answer a fade toward the canvas is the terminal's own
+// faint. A Default end is the canvas (bg / bg_panel), which is what it
+// always is here.
 [[nodiscard]] inline maya::LitColor mix(maya::LitColor a, maya::LitColor b, double t) {
     return maya::anim::lerp(a, b, std::clamp(t, 0.0, 1.0));
 }
