@@ -37,7 +37,7 @@ public:
         // Each glyph line is coloured left→right along the mauve→blue ramp so
         // the whole wordmark reads as one gradient block (like the header).
         auto grad_line = [](const std::string& s) -> Element {
-            return gradient(s, pal::mauve, pal::blue, /*bold=*/true);
+            return gradient(s, bold_ink(pal::mauve), bold_ink(pal::blue), /*bold=*/true);
         };
 
         if (compact_) {

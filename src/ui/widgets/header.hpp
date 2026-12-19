@@ -46,7 +46,7 @@ public:
             // One ramp, ends included (maya::Gradient measures native stops),
             // so a terminal that draws bold magenta as bright magenta can't
             // make the ends brighter than the middle.
-            const auto ramp = Gradient::two(pal::mauve, pal::blue);
+            const auto ramp = Gradient::two(bold_ink(pal::mauve), bold_ink(pal::blue));
             for (int i = 0; i < kCells; ++i) {
                 std::size_t off = content.size();
                 float v = 0.05f;
@@ -62,7 +62,7 @@ public:
                                        .wrap = TextWrap::NoWrap, .runs = std::move(runs)}};
         }();
 
-        Element word = gradient(" rockbottom", pal::mauve, pal::blue, /*bold=*/true);
+        Element word = gradient(" rockbottom", bold_ink(pal::mauve), bold_ink(pal::blue), /*bold=*/true);
 
         Element tag = (text(" rb") | Bold | fgc(pal::faint)).build();
 

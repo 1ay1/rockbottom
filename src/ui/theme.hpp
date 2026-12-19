@@ -752,6 +752,17 @@ inline maya::LitColor& proc_ac  = g_active.proc_ac;
     return maya::anim::lerp(a, b, std::clamp(t, 0.0, 1.0));
 }
 
+// The colour BOLD text in `c` shows. Bold-as-bright terminals (xterm,
+// iTerm2, WezTerm, hand) draw a bold palette colour 0-7 as its bright twin,
+// so a bold ramp measured from the terminal's palette starts from the bright
+// entries: drawn from the normal ones it reads dimmer than the same words
+// in plain bold named ink. RGB inks are what they are.
+[[nodiscard]] inline maya::LitColor bold_ink(maya::LitColor c) {
+    if (c.kind() == maya::ColorKind::Named && c.index() < 8)
+        return maya::LitColor{static_cast<maya::AnsiColor>(c.index() + 8)};
+    return c;
+}
+
 // Lift a color toward white. For truecolor themes that's a real lighten; for
 // named ANSI slots it promotes to the bright counterpart (green → bright green)
 // exactly as before. bright_black lifts to white so it stays visible on a
