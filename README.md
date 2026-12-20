@@ -203,26 +203,6 @@ Without administrator rights, everything above works. Temperatures, per-core
 clocks, SMART health and Wi-Fi signal need data Windows only gives to drivers
 or administrators, so those fields are left out (`rb --doctor` lists them).
 
-## rb-gui: the same screen in a window
-
-`rb-gui` is rockbottom's main screen drawn on the GPU by
-[mayag](https://github.com/1ay1/mayag) instead of in a terminal: the same
-sampler, the same verdict, and the TUI's layout panel for panel (header,
-verdict banner, CPU with its RAM trace and per-core grid, memory, network,
-disk, the process table and the footer). It follows the TUI's breakpoints:
-narrow windows stack the panels and shed network and disk when short, normal
-ones put CPU beside the stat stack, and very wide ones run the process table
-the full height. Whichever of network or disk is busy gets the tall graph.
-Columns of the process table drop in the TUI's order as it narrows.
-
-Keys are the TUI's: `↑↓`/`jk` select, `c m i n o` sort (again to reverse),
-`s` cycles, `x` / `K` end with a `y`/`n` confirm, right-click a row to end
-it, `space` pauses, `q` quits. Click a column header to sort.
-
-On Windows it builds by default next to `rb.exe` (Direct3D 11; it idles at
-about 0.25% of the machine). Elsewhere, configure with `-DRB_GUI=ON`.
-`rb-gui --png out.png [--size W H]` renders one frame without a window.
-
 ## What it costs to run
 
 A monitor that takes a large share of a core becomes part of the problem it's
