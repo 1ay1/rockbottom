@@ -780,13 +780,13 @@ void test_kill_plan() {
     {
         const auto k = describe_outcome(SIGKILL, "hog", 42, 1, 1, 0, 0, "");
         check(!k.error, "a successful kill is not an error");
-        check(k.text.find("force-killed") != std::string::npos,
-              "SIGKILL says force-killed (got: " + k.text + ")");
+        check(k.text.find(os::kKilledVerb) != std::string::npos,
+              "SIGKILL says force-killed / ended (got: " + k.text + ")");
         check(k.text.find("42") != std::string::npos, "single-target names the pid");
 
         const auto t = describe_outcome(SIGTERM, "hog", 42, 1, 1, 0, 0, "");
         check(t.text.find("asked") != std::string::npos &&
-              t.text.find("to exit") != std::string::npos,
+              t.text.find(os::kWindows ? "to close" : "to exit") != std::string::npos,
               "SIGTERM only ASKS (got: " + t.text + ")");
 
         const auto s = describe_outcome(SIGSTOP, "hog", 42, 1, 1, 0, 0, "");

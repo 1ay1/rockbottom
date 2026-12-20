@@ -4,8 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>rockbottom (rb) — a terminal system monitor that tells you what's wrong | htop, btop alternative</title>
-<meta name="description" content="rockbottom (rb) is a free, open source terminal system monitor for Linux and macOS. It reads the numbers for you and says what's wrong in one sentence. CPU, memory, GPU, disk, network, ports and users. One static binary.">
-<meta name="keywords" content="rockbottom, rb, system monitor, terminal system monitor, TUI, htop alternative, btop alternative, top alternative, nvtop alternative, Linux, macOS, process monitor, GPU monitor, PSI">
+<meta name="description" content="rockbottom (rb) is a free, open source terminal system monitor for Linux, macOS and Windows. It reads the numbers for you and says what's wrong in one sentence. CPU, memory, GPU, disk, network, ports and users. One static binary.">
+<meta name="keywords" content="rockbottom, rb, system monitor, terminal system monitor, TUI, htop alternative, btop alternative, top alternative, nvtop alternative, Task Manager alternative, Linux, macOS, Windows, process monitor, GPU monitor, PSI, system tray">
 <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1">
 <meta name="author" content="Ayush Bhat">
 <meta name="application-name" content="rockbottom">
@@ -22,13 +22,13 @@
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="rockbottom">
 <meta property="og:title" content="rockbottom — the system monitor that reads your machine for you">
-<meta property="og:description" content="A terminal system monitor for Linux and macOS that tells you what's wrong in one plain sentence. A calmer htop, btop and nvtop alternative.">
+<meta property="og:description" content="A terminal system monitor for Linux, macOS and Windows that tells you what's wrong in one plain sentence. A calmer htop, btop and nvtop alternative.">
 <meta property="og:url" content="https://1ay1.github.io/rockbottom/">
 <meta property="og:image" content="https://1ay1.github.io/rockbottom/img/rockbottom.png">
 <meta property="og:image:alt" content="rockbottom running in a terminal">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="rockbottom — the system monitor that reads your machine for you">
-<meta name="twitter:description" content="A terminal system monitor for Linux and macOS that tells you what's wrong in one plain sentence.">
+<meta name="twitter:description" content="A terminal system monitor for Linux, macOS and Windows that tells you what's wrong in one plain sentence.">
 <meta name="twitter:image" content="https://1ay1.github.io/rockbottom/img/rockbottom.png">
 
 <script type="application/ld+json">
@@ -40,7 +40,7 @@
       "name": "rockbottom",
       "alternateName": "rb",
       "applicationCategory": "UtilitiesApplication",
-      "operatingSystem": "Linux, macOS",
+      "operatingSystem": "Linux, macOS, Windows",
       "url": "https://1ay1.github.io/rockbottom/",
       "downloadUrl": "https://github.com/1ay1/rockbottom/releases/latest",
       "codeRepository": "https://github.com/1ay1/rockbottom",
@@ -61,12 +61,12 @@
         {
           "@type": "Question",
           "name": "Which platforms does rockbottom run on?",
-          "acceptedAnswer": { "@type": "Answer", "text": "Linux (x86_64 and arm64) and macOS. Prebuilt binaries are for Linux and Apple Silicon Macs; an Intel Mac builds from source. Windows is not supported." }
+          "acceptedAnswer": { "@type": "Answer", "text": "Linux (x86_64 and arm64), macOS and Windows 10 or newer. Prebuilt binaries are for Linux, Apple Silicon Macs and Windows x64; an Intel Mac builds from source. On Windows rb also puts a live icon in the notification area." }
         },
         {
           "@type": "Question",
           "name": "Does it need any libraries installed?",
-          "acceptedAnswer": { "@type": "Answer", "text": "No. The Linux release is one fully static binary built against musl, so it runs on any Linux kernel of its architecture with nothing else installed." }
+          "acceptedAnswer": { "@type": "Answer", "text": "No. The Linux release is one fully static binary built against musl, so it runs on any Linux kernel of its architecture with nothing else installed. The Windows rb.exe uses only Windows' own DLLs; no VC++ redistributable is needed." }
         },
         {
           "@type": "Question",
@@ -183,6 +183,7 @@
   <nav aria-label="Contents">
     <a href="#install">install</a>
     <a href="#panes" class="opt">panes</a>
+    <a href="#windows" class="opt">windows</a>
     <a href="#keys" class="opt">keys</a>
     <a href="#faq">faq</a>
     <a href="https://github.com/1ay1/rockbottom">github</a>
@@ -193,7 +194,7 @@
 
 <div class="lead">
   <h1>A terminal system monitor that reads the numbers for you.</h1>
-  <p>htop and btop show you the numbers. rb reads them and says what's wrong in one sentence, then names the process to blame. Linux and macOS, one binary, MIT.</p>
+  <p>htop and btop show you the numbers. rb reads them and says what's wrong in one sentence, then names the process to blame. Linux, macOS and Windows, one binary, MIT.</p>
 </div>
 
 <img class="shot" src="img/rockbottom.webp" width="800" height="535" loading="eager" fetchpriority="high" decoding="async"
@@ -204,6 +205,9 @@
 <pre><code><span class="cmd">curl -fsSL https://raw.githubusercontent.com/1ay1/rockbottom/master/install.sh | sh</span>
 <span class="cmd">rb</span></code></pre>
   <p class="note">Linux x86_64 and arm64, macOS on Apple Silicon · checks the SHA-256 · installs to ~/.local/bin · <a href="#build">build from source</a> on an Intel Mac</p>
+<pre><code><span class="cmd">irm https://github.com/1ay1/rockbottom/releases/latest/download/install.ps1 | iex</span>
+<span class="cmd">rb</span></code></pre>
+  <p class="note">Windows 10 or newer, in PowerShell · checks the SHA-256 · installs to %LOCALAPPDATA%\Programs\rockbottom · no admin rights · <a href="#windows">tray icon</a></p>
 </div>
 
 <section id="verdict">
@@ -235,6 +239,19 @@
   <p>The main screen also has a process list you can filter, sort, pin and kill from, per-process disk I/O, which program owns which port, and battery.</p>
 </section>
 
+<section id="windows">
+  <h2>At home on Windows</h2>
+  <p>On Windows the panes speak Windows: page file, handles, priority classes, SYSTEM, RID, hard faults, suspended. Process actions use Task Manager's words: close, End task, suspend, resume. Critical system processes are never ended.</p>
+  <dl class="facts">
+    <dt>tray</dt><dd>running <code>rb</code> also starts a live icon in the notification area, coloured by the verdict: a CPU chart with a memory gauge, CPU % as a number, or CPU, memory and GPU meters</dd>
+    <dt>hover</dt><dd>health, CPU, RAM, GPU, network and the busiest process</dd>
+    <dt>click</dt><dd>opens rb in Windows Terminal, or brings the open one forward</dd>
+    <dt>right-click</dt><dd>live readings, the busiest processes and memory hogs, each with End task, Open file location and Copy command line; Start with Windows</dd>
+    <dt>quiet</dt><dd>no notifications, ever; about 0.5% of one core</dd>
+  </dl>
+  <p><code>rb --no-tray</code> skips the icon; <code>rb --tray</code> starts only the icon.</p>
+</section>
+
 <section id="cost">
   <h2>Cheap to leave running</h2>
   <p>A monitor that takes a large share of a core becomes part of the problem. These numbers are measured, not guessed.</p>
@@ -251,7 +268,7 @@
 
 <section id="build">
   <h2>Build from source</h2>
-  <p>A C++26 compiler (GCC 16+ or Clang 22+) and CMake 3.28+. On macOS, Homebrew GCC: <code>brew install gcc cmake</code>.</p>
+  <p>A C++26 compiler (GCC 16+ or Clang 22+, or MSVC from Visual Studio 2022+ on Windows) and CMake 3.28+. On macOS, Homebrew GCC: <code>brew install gcc cmake</code>. On Windows, run the same commands from a Developer PowerShell with <code>-G Ninja -DCMAKE_CXX_COMPILER=cl</code>.</p>
 <pre><code><span class="cmd">git clone --recurse-submodules https://github.com/1ay1/rockbottom</span>
 <span class="cmd">cd rockbottom</span>
 <span class="cmd">cmake -B build -DCMAKE_BUILD_TYPE=Release</span>
@@ -266,8 +283,8 @@
     <dt><kbd>↑</kbd> <kbd>↓</kbd> <kbd>j</kbd> <kbd>k</kbd></dt><dd>select a process</dd>
     <dt><kbd>/</kbd></dt><dd>filter by name or pid, or <code>user:</code> <code>state:</code> <code>port:</code> <code>cpu:&gt;5</code></dd>
     <dt><kbd>*</kbd></dt><dd>pin the selected process to the top</dd>
-    <dt><kbd>x</kbd> <kbd>K</kbd></dt><dd>end a process (SIGTERM) / kill it (SIGKILL), asks first</dd>
-    <dt><kbd>l</kbd> <kbd>r</kbd></dt><dd>send any signal / renice</dd>
+    <dt><kbd>x</kbd> <kbd>K</kbd></dt><dd>end a process (SIGTERM) / kill it (SIGKILL), asks first; on Windows, close / End task</dd>
+    <dt><kbd>l</kbd> <kbd>r</kbd></dt><dd>send any signal / renice; on Windows, suspend or resume / priority class</dd>
     <dt><kbd>t</kbd></dt><dd>process tree ↔ flat list</dd>
     <dt><kbd>s</kbd></dt><dd>cycle sort, or <kbd>c</kbd> cpu · <kbd>m</kbd> mem · <kbd>i</kbd> i/o · <kbd>n</kbd> name · <kbd>P</kbd> pid · <kbd>o</kbd> port; <kbd>R</kbd> reverses</dd>
     <dt><kbd>1</kbd>–<kbd>7</kbd></dt><dd>open a detail pane (<kbd>Enter</kbd> opens the process)</dd>
@@ -284,9 +301,9 @@
     <dt>How is rockbottom different from htop or btop?</dt>
     <dd>htop and btop show you the numbers. rockbottom reads them and tells you what's going on in one sentence: calm, busy, stressed or critical, and which process is to blame.</dd>
     <dt>Which platforms does rockbottom run on?</dt>
-    <dd>Linux (x86_64 and arm64) and macOS. Prebuilt binaries are for Linux and Apple Silicon Macs; an Intel Mac builds from source. Windows is not supported.</dd>
+    <dd>Linux (x86_64 and arm64), macOS and Windows 10 or newer. Prebuilt binaries are for Linux, Apple Silicon Macs and Windows x64; an Intel Mac builds from source. On Windows rb also puts a live icon in the notification area.</dd>
     <dt>Does it need any libraries installed?</dt>
-    <dd>No. The Linux release is one fully static binary built against musl, so it runs on any Linux kernel of its architecture with nothing else installed.</dd>
+    <dd>No. The Linux release is one fully static binary built against musl, so it runs on any Linux kernel of its architecture with nothing else installed. The Windows rb.exe uses only Windows' own DLLs; no VC++ redistributable is needed.</dd>
     <dt>Can it replace nvtop?</dt>
     <dd>For most people, yes. Press 4 for the GPU pane: load over time, VRAM, temperature, power, clocks, fan, encode and decode load, and the processes using VRAM. It works with NVIDIA, AMD and Intel, and with Mali and Adreno GPUs on phones and single-board computers.</dd>
     <dt>A panel is empty. Why?</dt>

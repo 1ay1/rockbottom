@@ -10,6 +10,7 @@
 
 #include <maya/maya.hpp>
 
+#include "../../core/os_terms.hpp"
 #include "../theme.hpp"
 #include "../state.hpp"
 #include "hit_ids.hpp"
@@ -51,7 +52,7 @@ private:
             const std::size_t cap = static_cast<std::size_t>(std::max(10, card_w - 20));
             if (t.size() > cap) { t.resize(cap - 1); t += "…"; }
             body.push_back((h(
-                text("send a signal to ") | nowrap | fgc(pal::dim),
+                text(os::kWindows ? "action for " : "send a signal to ") | nowrap | fgc(pal::dim),
                 text(t) | nowrap | Bold | fgc(pal::label)
             )).build());
         }
@@ -80,7 +81,9 @@ private:
             row.push_back((text(hot) | nowrap | Bold
                            | fgc(on ? ac : pal::faint) | width(2)).build());
             row.push_back((text(s.name) | nowrap | Bold | fgc(ink) | width(10)).build());
-            row.push_back((text(std::to_string(s.num)) | nowrap
+            // Windows actions have no number worth showing (rb's internal
+            // ids are Linux's signal numbers, which mean nothing there).
+            row.push_back((text(os::kWindows ? std::string() : std::to_string(s.num)) | nowrap
                            | fgc(pal::dim) | width(4) | justify(Justify::End)).build());
             // Gloss fills the remaining card width; truncate (display-safe) so
             // a long one can't overrun the panel border into a clipped stub.
@@ -118,7 +121,7 @@ private:
             body.push_back(Element{pick({full, compact})});
         }
 
-        Element card = Panel("⚑", "SEND SIGNAL", pal::hot)({v(std::move(body))});
+        Element card = Panel("⚑", os::kWindows ? "PROCESS ACTION" : "SEND SIGNAL", pal::hot)({v(std::move(body))});
         return (v((std::move(card) | width(card_w)))
                 | align(Align::Center) | justify(Justify::Center)
                 | grow(1) | padding(1)).build();

@@ -11,6 +11,7 @@
 
 #include <maya/maya.hpp>
 
+#include "../../core/os_terms.hpp"
 #include "../state.hpp"
 #include "../theme.hpp"
 #include "hit_ids.hpp"
@@ -121,8 +122,10 @@ public:
             // "n" do, because "SIGTERM firefox?  y confirm  n cancel" is still
             // a complete question, whereas "send SIGTERM to fire  y.confir"
             // is a dialog with half an answer — and this one kills things.
-            parts.push_back({(text(" send ") | nowrap | fgc(pal::dim)).build(), 2});
-            parts.push_back({(text(sig_name(pending_->sig)) | nowrap | Bold | fgc(pal::hot)).build()});
+            // Windows reads as an action, not a send: "End task firefox?".
+            if (!os::kWindows)
+                parts.push_back({(text(" send ") | nowrap | fgc(pal::dim)).build(), 2});
+            parts.push_back({(text((os::kWindows ? " " : "") + sig_name(pending_->sig)) | nowrap | Bold | fgc(pal::hot)).build()});
             {
                 const std::string count = pending_->pids.size() > 1
                     ? " \xc3\x97" + std::to_string(pending_->pids.size()) : "";
@@ -130,7 +133,7 @@ public:
                 // The target is sheddable too, one rank above the "send" lead:
                 // the signal name and the count carry the danger, and a group
                 // kill shows "\xc3\x97N" which is the part that must not vanish.
-                parts.push_back({(text(" to " + nm + count + "? ")
+                parts.push_back({(text((os::kWindows ? " " : " to ") + nm + count + "? ")
                                   | nowrap | fgc(pal::label)).build(), 3});
             }
             parts.push_back({hint("y", "confirm")});
@@ -195,10 +198,10 @@ public:
             parts.push_back({act_hint("g", "top", FooterAct::Top), 2});
             parts.push_back({act_hint("/", "filter", FooterAct::Filter), 7});
             parts.push_back({rail(), 1});
-            parts.push_back({act_hint("x", "end", FooterAct::End)});            // essential
-            parts.push_back({act_hint("K", "kill", FooterAct::Kill), 5});
-            parts.push_back({act_hint("l", "signal", FooterAct::Signal), 3});
-            parts.push_back({act_hint("r", "nice", FooterAct::Nice), 2});
+            parts.push_back({act_hint("x", os::kEndVerb, FooterAct::End)});      // essential
+            parts.push_back({act_hint("K", os::kKillVerb, FooterAct::Kill), 5});
+            parts.push_back({act_hint("l", os::kSignals, FooterAct::Signal), 3});
+            parts.push_back({act_hint("r", os::kNiceShort, FooterAct::Nice), 2});
             parts.push_back({act_hint("t", "tree", FooterAct::Tree), 4});
             parts.push_back({act_hint("s", "sort", FooterAct::Sort), 4});
             parts.push_back({rail(), 1});

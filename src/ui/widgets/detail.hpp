@@ -450,8 +450,8 @@ private:
             ? std::to_string(p.pids.size()) + " procs · " + p.name
             : p.name + " (" + std::to_string(p.pid) + ")";
         std::string verb =
-              p.sig == SIGKILL ? "force-kill "
-            : p.sig == SIGTERM ? "end "
+              p.sig == SIGKILL ? (os::kWindows ? std::string("end task ") : std::string("force-kill "))
+            : p.sig == SIGTERM ? (os::kWindows ? std::string("close ") : std::string("end "))
             : (p.sig == SIGSTOP) ? "suspend "
             : p.sig == SIGCONT ? "resume "
             : "send " + sig_name(p.sig) + " to ";

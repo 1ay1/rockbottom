@@ -34,6 +34,13 @@ inline constexpr const char* kFootprint  = kWindows ? "private" : "footprint";
 inline constexpr const char* kPageins    = kWindows ? "hard faults" : "disk pageins";
 inline constexpr const char* kStopped    = kWindows ? "suspended" : "stopped";
 inline constexpr const char* kRenice     = kWindows ? "priority" : "renice";
+// Process actions. Windows has no signals: TERM closes the process's windows,
+// KILL is Task Manager's "End task", and the picker is a list of actions.
+inline constexpr const char* kEndVerb    = kWindows ? "close" : "end";          // x (TERM)
+inline constexpr const char* kKillVerb   = kWindows ? "end task" : "kill";      // K (KILL)
+inline constexpr const char* kKilledVerb = kWindows ? "ended " : "force-killed ";
+inline constexpr const char* kSignals    = kWindows ? "actions" : "signal";      // l (picker)
+inline constexpr const char* kNiceShort  = kWindows ? "priority" : "nice";
 inline constexpr const char* kNoSwap = kWindows
     ? "no page file \xe2\x80\x94 when RAM runs out, Windows can't commit more memory and apps start failing"
     : "no swap configured \xe2\x80\x94 when RAM runs out, the OOM killer decides who dies";

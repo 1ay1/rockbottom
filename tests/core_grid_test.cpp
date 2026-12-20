@@ -2060,7 +2060,7 @@ int main() {
                 // "confirm" and "cancel" in full, and the signal named.
                 if (s.find("confirm") == std::string::npos
                     || s.find("cancel") == std::string::npos
-                    || s.find("SIGKILL") == std::string::npos) {
+                    || s.find(sig_name(SIGKILL)) == std::string::npos) {
                     ++kill_bad;
                     std::printf("       \xe2\x86\x92 kill strip at %d: %s\n", w, s.c_str());
                 }

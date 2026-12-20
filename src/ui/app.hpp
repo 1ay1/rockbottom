@@ -2300,8 +2300,8 @@ struct App {
             return {};
         }
 
-        if (user == "root") {
-            m.toast = Toast{"refusing to mass-signal root \xe2\x80\x94 that's not a recovery action",
+        if (user == "root" || user == os::kSuperUser) {
+            m.toast = Toast{std::string("refusing to mass-signal ") + os::kSuperUser + " \xe2\x80\x94 that's not a recovery action",
                             true};
             return {};
         }

@@ -366,9 +366,10 @@ inline std::vector<Element> proc_body(const Snapshot& s, const Ctx& cx, const Pr
     // ── manage hints ─────────────────────────────────────────────────────
     b.push_back(gap_row());
     b.push_back((h(
-        text("  x") | nowrap | Bold | fgc(pal::warn), text("·stop   ") | nowrap | fgc(pal::dim),
-        text("K") | nowrap | Bold | fgc(pal::crit), text("·kill   ") | nowrap | fgc(pal::dim),
-        text("l") | nowrap | Bold | fgc(pal::hot), text("·signal   ") | nowrap | fgc(pal::dim),
+        text("  x") | nowrap | Bold | fgc(pal::warn), text(std::string("·") + (os::kWindows ? "close" : "stop") + "   ") | nowrap | fgc(pal::dim),
+        text("K") | nowrap | Bold | fgc(pal::crit), text(std::string("·") + os::kKillVerb + "   ") | nowrap | fgc(pal::dim),
+        // 's', not 'l': in this pane 'l' walks to the busiest child.
+        text("s") | nowrap | Bold | fgc(pal::hot), text(std::string("·") + os::kSignals + "   ") | nowrap | fgc(pal::dim),
         text("r") | nowrap | Bold | fgc(pal::sky), text(std::string("·") + os::kRenice + "   ") | nowrap | fgc(pal::dim),
         text("X") | nowrap | Bold | fgc(pal::crit), text("·end-all-by-name   ") | nowrap | fgc(pal::dim),
         text("T") | nowrap | Bold | fgc(pal::crit), text("·end whole subtree") | nowrap | fgc(pal::dim)

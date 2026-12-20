@@ -6,6 +6,7 @@
 
 #include <maya/maya.hpp>
 
+#include "../../core/os_terms.hpp"
 #include "../theme.hpp"
 #include "detail/common.hpp"
 #include "logo.hpp"
@@ -45,12 +46,12 @@ public:
                 {"= / +", "collapse-all / expand-all (flow)"},
                 {"▁▅█ gutter", "CPU share vs siblings — tallest/brightest = the hog"},
                 {"*", "pin: hoist this process to the top & keep it there"},
-                {"x / Del", "end process (SIGTERM)"},
-                {"K", "force-kill (SIGKILL)"},
-                {"l", "send any signal (picker)"},
-                {"r", "renice (change priority)"},
+                {"x / Del", os::kWindows ? "close process (asks its windows to close)" : "end process (SIGTERM)"},
+                {"K", os::kWindows ? "end task (terminate now)" : "force-kill (SIGKILL)"},
+                {"l", os::kWindows ? "actions: close, end task, suspend, resume" : "send any signal (picker)"},
+                {"r", os::kWindows ? "set priority class" : "renice (change priority)"},
                 {"X", "end ALL with this name"},
-                {"y / n", "confirm / cancel kill"},
+                {"y / n", os::kWindows ? "confirm / cancel" : "confirm / cancel kill"},
             }},
             {"SORTING", {
                 {"s", "cycle sort column"},
@@ -62,9 +63,10 @@ public:
                 {"Enter", "open selected process detail"},
                 {"↑↓ / PgUp PgDn", "walk the list / scroll the pane"},
                 {"← →", "proc pane: walk to parent / busiest child"},
-                {"r", "proc pane: renice this process"},
+                {"r", os::kWindows ? "proc pane: set this process's priority" : "proc pane: renice this process"},
                 {"T", "proc pane: end this process + its whole subtree"},
-                {"x K l X", "proc pane: stop · kill · signal · end-all-by-name"},
+                {"x K s X", os::kWindows ? "proc pane: close · end task · actions · end-all-by-name"
+                                          : "proc pane: stop · kill · signal · end-all-by-name"},
                 {"g / G", "jump to top / bottom of pane"},
                 {"Esc", "close detail / help"},
             }},
@@ -72,7 +74,8 @@ public:
                 {"↑↓ / g G", "move the row cursor (this is what X targets)"},
                 {"Enter", "open that user's FULL dashboard — cpu, ram, i/o,"},
                 {"", "disk, sessions, ports, their heaviest processes"},
-                {"/", "find a user — name, uid, real name, home or shell"},
+                {"/", os::kWindows ? "find a user — name, RID, real name or profile"
+                                   : "find a user — name, uid, real name, home or shell"},
                 {"esc", "back one level: dashboard → filter → close"},
                 {"click", "select a row · double-click opens the dashboard"},
                 {"click a header", "sorts by it · click again reverses (▼ / ▲)"},
@@ -86,9 +89,10 @@ public:
                 {"DISK ≥N", "a floor — the budgeted scan was truncated"},
                 {"DISK a/b", "usage against that user's quota"},
                 {"DISK%", "share of the filesystem — or of their quota (N%q)"},
-                {"X", "end EVERY process this user owns (SIGTERM)"},
-                {"K", "force-kill every process this user owns (SIGKILL)"},
-                {"—", "root is refused; your own rb process is never a target"},
+                {"X", os::kWindows ? "close EVERY process this user owns" : "end EVERY process this user owns (SIGTERM)"},
+                {"K", os::kWindows ? "end task on every process this user owns" : "force-kill every process this user owns (SIGKILL)"},
+                {"—", os::kWindows ? "SYSTEM is refused; your own rb process is never a target"
+                                   : "root is refused; your own rb process is never a target"},
             }},
             {"GENERAL", {
                 {"p / Space", "pause / resume"},

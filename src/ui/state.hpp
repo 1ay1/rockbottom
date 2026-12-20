@@ -45,10 +45,10 @@ inline const std::vector<SignalDef>& signal_catalog() {
     // carry out honestly (see platform/windows/control.cpp). Offering SIGHUP
     // or SIGUSR1 here would only lead to a refusal after the confirm.
     static const std::vector<SignalDef> kSignals = {
-        {SIGTERM, "SIGTERM", "close its windows"},
-        {SIGKILL, "SIGKILL", "terminate (force)"},
-        {SIGSTOP, "SIGSTOP", "suspend"},
-        {SIGCONT, "SIGCONT", "resume"},
+        {SIGTERM, "Close",    "ask it to close its windows"},
+        {SIGKILL, "End task", "terminate now, like Task Manager"},
+        {SIGSTOP, "Suspend",  "freeze every thread"},
+        {SIGCONT, "Resume",   "unfreeze a suspended process"},
     };
 #else
     static const std::vector<SignalDef> kSignals = {

@@ -38,23 +38,7 @@ rb
 
 It verifies the SHA-256 the same way, installs `rb.exe` to
 `%LOCALAPPDATA%\Programs\rockbottom` and adds that directory to your user Path
-(no administrator rights needed).
-
-On Windows, rb also lives in the notification area. Opening `rb` starts the
-tray icon (if it isn't running), and it stays when you close rb. Use
-`rb --no-tray` to skip it, or `rb --tray` to start only the icon. The icon is
-live, coloured by the verdict, and follows the light or dark taskbar. Pick its
-style: a CPU history chart with a memory gauge, CPU % as a number, or CPU,
-memory and GPU meters. Hover over it for health, CPU, RAM, GPU, network and the
-busiest process. Click it to open rb in Windows Terminal (or in the default
-terminal you picked in Windows settings). If rb is already open, the click
-brings that window forward instead of opening a copy. The right-click menu has
-live CPU, memory, GPU, network and disk readings, plus the busiest processes and
-a **Memory hogs** list. Each process has **End task** (which asks first, checks
-the PID still belongs to the same process, and refuses Windows' critical
-processes), **Open file location** and **Copy command line**. The menu also has
-**Start with Windows**. The tray never sends notifications. It samples every
-2 s, using about 0.5% of one core.
+(no administrator rights needed). See [Windows](#windows) for the tray icon.
 
 Prebuilt binaries: Linux x86_64 and arm64, macOS on Apple Silicon, and Windows
 x64 (built with MSVC against the static C runtime, so no VC++ redistributable is
@@ -144,7 +128,8 @@ number keys switch panes directly.
   from a background scan under a time budget, shown as `≥112G` while it runs and
   `—` when nothing has measured it yet. `Enter` opens a user's dashboard, `/`
   filters the roster, `f` filters the process list to that user, and `X` / `K`
-  ends every process they own after a `y`/`n` confirm. It refuses `root`, never
+  ends every process they own after a `y`/`n` confirm. It refuses `root` (and
+`SYSTEM` on Windows), never
   touches `rb` itself, and follows the user by name, so a re-sort can't retarget
   the kill.
 
@@ -158,10 +143,10 @@ number keys switch panes directly.
 | `^w` / `^u` | while filtering: delete the last term / clear it |
 | `*` | pin the selected process to the top while the rest re-sorts |
 | `t` | process tree ↔ flat list |
-| `x` / `Del` | end the process (SIGTERM) |
-| `K` | force-kill (SIGKILL) |
-| `l` | send any signal |
-| `r` | renice |
+| `x` / `Del` | end the process (SIGTERM; on Windows, close its windows) |
+| `K` | force-kill (SIGKILL; on Windows, End task) |
+| `l` | send any signal (on Windows: close, end task, suspend, resume) |
+| `r` | renice (on Windows, set the priority class) |
 | `X` | end every process with this name |
 | `y` / `n` | confirm / cancel a kill |
 | `s` | cycle the sort column; `c` cpu · `m` mem · `i` i/o · `n` name · `P` pid · `o` port |
@@ -182,6 +167,41 @@ Gruvbox, Nord, Tokyo Night, Dracula, Solarized, Everforest, the Alacritty, iTerm
 and Windows Terminal collections, and more. Press `T` and type. The picker docks
 beside the live screen, so you judge a theme on the real process table (below
 about 108 columns it's a centred card instead). rb remembers your choice.
+
+## Windows
+
+rb on Windows is the same program, speaking Windows. The panes say **page
+file** instead of swap, **handles** instead of open files, **priority class**
+(Idle, Below normal, Normal, Above normal, High) instead of nice values,
+**SYSTEM** instead of root, **RID** instead of uid, **hard faults** instead of
+pageins and **suspended** instead of stopped. Process actions use Task
+Manager's words: `x` **closes** a process's windows (it may ask to save), `K`
+is **End task**, `l` opens **close / end task / suspend / resume**, and `r`
+steps through the priority classes. A process that Windows marks critical is
+never ended.
+
+**The tray icon.** rb also lives in the notification area. Running `rb` starts
+the icon if it isn't running, and it stays after you close rb. `rb --no-tray`
+skips it; `rb --tray` starts only the icon.
+
+- **Live icon**, coloured by the verdict, following the light or dark taskbar.
+  Three styles: a CPU history chart with a memory gauge, CPU % as a number, or
+  CPU, memory and GPU meters.
+- **Hover** for health, CPU, RAM, GPU, network and the busiest process.
+- **Click** to open rb in Windows Terminal (or the default terminal you picked
+  in Windows settings). If rb is already open, the click brings that window
+  forward instead of opening a copy.
+- **Right-click** for live CPU, memory, GPU, network and disk readings, the
+  busiest processes and a **Memory hogs** list. Each process has **End task**
+  (asks first, checks the PID still belongs to the same process, refuses
+  critical processes), **Open file location** and **Copy command line**. The
+  menu also has the icon style and **Start with Windows**.
+- **Quiet.** It never sends notifications. It samples every 2 s, using about
+  0.5% of one core and ~25 MB.
+
+Without administrator rights, everything above works. Temperatures, per-core
+clocks, SMART health and Wi-Fi signal need data Windows only gives to drivers
+or administrators, so those fields are left out (`rb --doctor` lists them).
 
 ## What it costs to run
 
@@ -247,10 +267,10 @@ on a platform backend, one directory per OS under `src/core/platform/`.
   already reads. Without administrator rights, the owners of service processes
   come from the Service Control Manager. PSI, iowait, temperatures and per-core
   clocks have no unprivileged Windows equivalent, so those fields are left out.
-  Windows has no signals: `SIGTERM` closes the
-  process's windows (it is refused, not escalated, for a windowless process),
-  `SIGKILL` terminates it, and `SIGSTOP`/`SIGCONT` suspend and resume; renice
-  sets the priority class.
+  Windows has no signals, so rb uses Task Manager's actions: `SIGTERM` closes
+  the process's windows (refused, not escalated, for a windowless process),
+  `SIGKILL` is End task, `SIGSTOP`/`SIGCONT` suspend and resume, and renice
+  sets the priority class. See [Windows](#windows).
 
 There are no runtime dependencies, and rb sends nothing anywhere.
 

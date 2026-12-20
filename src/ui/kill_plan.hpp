@@ -24,6 +24,7 @@
 #pragma once
 
 #include "../core/metrics.hpp"
+#include "../core/os_terms.hpp"
 #include "state.hpp"
 
 #include <algorithm>
@@ -183,8 +184,8 @@ describe_outcome(int sig, const std::string& name, int anchor_pid,
     // and the process may still be running when the toast appears. Saying
     // "killed" for a TERM that was ignored would be a lie the UI tells often.
     std::string verb, tail;
-    if (sig == SIGKILL)                        { verb = "force-killed "; }
-    else if (sig == SIGTERM)                   { verb = "asked ";  tail = " to exit"; }
+    if (sig == SIGKILL)                        { verb = os::kKilledVerb; }
+    else if (sig == SIGTERM)                   { verb = "asked ";  tail = os::kWindows ? " to close" : " to exit"; }
     else if (sig == SIGSTOP || sig == SIGTSTP) { verb = "suspended "; }
     else if (sig == SIGCONT)                   { verb = "resumed "; }
     else                                       { verb = "sent " + sig_name(sig) + " to "; }
