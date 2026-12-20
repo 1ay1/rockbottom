@@ -130,14 +130,23 @@ inline std::vector<Element> mem_body(const Snapshot& s, const Ctx& cx) {
         // Anonymous-page paging traffic — the swap side of the machinery,
         // surfaced here too so the whole VM picture reads in one block. This
         // is where thrash shows up before it's visible in swap-used.
-        L.push_back(kv3(
-            "swap in", humanize_rate(m.swap_in),
-            m.swap_in.per_sec > 1024 ? pal::crit : pal::label,
-            "swap out", humanize_rate(m.swap_out),
-            m.swap_out.per_sec > 1024 ? pal::crit : pal::label,
-            "total paging", humanize_rate(ByteRate{m.page_in.per_sec + m.page_out.per_sec +
-                                                   m.swap_in.per_sec + m.swap_out.per_sec}),
-            pal::dim));
+        const ByteRate total_paging{m.page_in.per_sec + m.page_out.per_sec +
+                                    m.swap_in.per_sec + m.swap_out.per_sec};
+        if (os::kWindows)
+            // NT can't separate page-file reads from file-backed ones (both
+            // are hard faults, already in "page in"); writes it can.
+            L.push_back(kv3(
+                "to page file", humanize_rate(m.swap_out),
+                m.swap_out.per_sec > 1024 ? pal::crit : pal::label,
+                "total paging", humanize_rate(total_paging), pal::dim,
+                "", "", pal::dim));
+        else
+            L.push_back(kv3(
+                "swap in", humanize_rate(m.swap_in),
+                m.swap_in.per_sec > 1024 ? pal::crit : pal::label,
+                "swap out", humanize_rate(m.swap_out),
+                m.swap_out.per_sec > 1024 ? pal::crit : pal::label,
+                "total paging", humanize_rate(total_paging), pal::dim));
         L.push_back(gap_row());
     }
 
@@ -145,7 +154,9 @@ inline std::vector<Element> mem_body(const Snapshot& s, const Ctx& cx) {
     // Keep the section visible even on an ordinary desktop: a clear "none /
     // off" state proves the probe is present, while production hosts still
     // receive the detailed pool and fault-rate evidence below.
-    {
+    // Linux kernel facilities: Windows has neither a hugepage pool nor NUMA
+    // auto-balancing, so the section would only ever read "none / off".
+    if (!os::kWindows) {
         L.push_back(section("HUGEPAGES & NUMA", pal::mem_ac));
         if (m.huge_total > 0) {
             const std::uint64_t used_pages = m.huge_total > m.huge_free
@@ -206,7 +217,14 @@ inline std::vector<Element> mem_body(const Snapshot& s, const Ctx& cx) {
     {
         const std::uint64_t reclaimable = m.cached.value + m.buffers.value;
         L.push_back(section("COMMIT", pal::mem_ac));
-        if (m.app.value || m.wired.value || m.compressed.value) {
+        if (os::kWindows) {
+            // Task Manager's vocabulary: in use, the system file cache, and
+            // the kernel's non-paged pool (memory that can never be paged).
+            L.push_back(kv3(
+                "in use", humanize_bytes(m.used), pal::mem_ac,
+                "file cache", humanize_bytes(m.cached), pal::teal,
+                "non-paged pool", humanize_bytes(m.wired), pal::sky));
+        } else if (m.app.value || m.wired.value || m.compressed.value) {
             // mac / zram shape: apps vs kernel-pinned vs compressed pool.
             L.push_back(kv3(
                 "app memory", humanize_bytes(m.app), pal::mem_ac,
@@ -227,22 +245,28 @@ inline std::vector<Element> mem_body(const Snapshot& s, const Ctx& cx) {
     }
 
     // ── swap ─────────────────────────────────────────────────────────────────
-    R.push_back(section("SWAP", pal::mem_ac));
+    R.push_back(section(os::kSwapUpper, pal::mem_ac));
     if (m.swap_total.value > 0) {
         R.push_back(bar("used", m.swap_usage().v,
                         humanize_bytes(m.swap_used) + " / " + humanize_bytes(m.swap_total), pal::hot, cx.wide ? 34 : 0));
-        R.push_back(kv3(
-            "swapping in", humanize_rate(m.swap_in), m.swap_in.per_sec > 1024 ? pal::crit : pal::dim,
-            "swapping out", humanize_rate(m.swap_out), m.swap_out.per_sec > 1024 ? pal::crit : pal::dim,
-            "", "", pal::dim));
+        if (os::kWindows)
+            R.push_back(kv3(
+                "writing to it", humanize_rate(m.swap_out), m.swap_out.per_sec > 1024 ? pal::crit : pal::dim,
+                "", "", pal::dim, "", "", pal::dim));
+        else
+            R.push_back(kv3(
+                "swapping in", humanize_rate(m.swap_in), m.swap_in.per_sec > 1024 ? pal::crit : pal::dim,
+                "swapping out", humanize_rate(m.swap_out), m.swap_out.per_sec > 1024 ? pal::crit : pal::dim,
+                "", "", pal::dim));
         const double churn = m.swap_in.per_sec + m.swap_out.per_sec;
         R.push_back(verdict(
             churn > 4096 ? "▲ actively thrashing — the machine wants more RAM than it has"
           : churn > 256  ? "● light paging — occasional, nothing alarming"
+          : os::kWindows ? "● the page file is quiet; nothing is being paged out"
           :                "● swap is parked; nothing moving in or out",
             churn > 4096 ? pal::crit : churn > 256 ? pal::hot : pal::good));
     } else {
-        R.push_back(verdict("no swap configured — when RAM runs out, the OOM killer decides who dies", pal::dim));
+        R.push_back(verdict(os::kNoSwap, pal::dim));
     }
     R.push_back(gap_row());
 

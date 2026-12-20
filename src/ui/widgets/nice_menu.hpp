@@ -6,11 +6,15 @@
 //
 // Nice semantics read backwards to newcomers, so the UI spells it out:
 //   -20 = highest priority (greedy)   0 = normal   +19 = lowest (nicest)
+//
+// On Windows the same dial speaks priority CLASSES (High … Idle, the names
+// Task Manager uses) and steps a whole class at a time (os::priority_step).
 
 #pragma once
 
 #include <maya/maya.hpp>
 
+#include "../../core/os_terms.hpp"
 #include "../theme.hpp"
 #include "hit_ids.hpp"
 #include "panel.hpp"
@@ -62,15 +66,30 @@ private:
         body.push_back(blank());
 
         // The big dialed value + a plain-language gloss.
-        const char* gloss = val_ < 0 ? "greedy — competes hard for the CPU"
+        const char* gloss = os::kWindows
+                          ? (val_ < -12 ? "high — runs ahead of almost everything (can starve other apps)"
+                           : val_ < 0   ? "above normal — gets the CPU before ordinary apps"
+                           : val_ == 0  ? "normal — what every app starts with"
+                           : val_ < 15  ? "below normal — yields to ordinary apps"
+                           :              "idle — runs only when nothing else wants the CPU")
+                          : val_ < 0 ? "greedy — competes hard for the CPU"
                           : val_ == 0 ? "normal scheduling priority"
                           : val_ < 10 ? "polite — yields to normal work"
                           :             "idle-ish — runs only when nothing else wants the CPU";
-        body.push_back((h(
-            text("  nice ") | nowrap | fgc(pal::dim),
-            text((val_ > 0 ? "+" : "") + std::to_string(val_)) | nowrap | Bold | fgc(band(val_)) | width(6),
-            text(cur_ != val_ ? "(was " + std::to_string(cur_) + ")  " : "") | nowrap | fgc(pal::faint)
-        )).build());
+        if (os::kWindows)
+            body.push_back((h(
+                text("  priority ") | nowrap | fgc(pal::dim),
+                text(os::priority_class(val_)) | nowrap | Bold | fgc(band(val_)) | width(14),
+                text(os::priority_class(cur_) != os::priority_class(val_)
+                         ? std::string("(was ") + os::priority_class(cur_) + ")  " : std::string{})
+                    | nowrap | fgc(pal::faint)
+            )).build());
+        else
+            body.push_back((h(
+                text("  nice ") | nowrap | fgc(pal::dim),
+                text((val_ > 0 ? "+" : "") + std::to_string(val_)) | nowrap | Bold | fgc(band(val_)) | width(6),
+                text(cur_ != val_ ? "(was " + std::to_string(cur_) + ")  " : "") | nowrap | fgc(pal::faint)
+            )).build());
         body.push_back((text("  " + std::string(gloss)) | nowrap | fgc(pal::label)).build());
         body.push_back(blank());
 
@@ -99,11 +118,11 @@ private:
             // Clicking the left/right halves also steps, via the hit ids below,
             // so the dial is usable without touching the keyboard at all.
             body.push_back((h(
-                (text("  -20 ") | nowrap | fgc(pal::faint)
+                (text(os::kWindows ? "  High " : "  -20 ") | nowrap | fgc(pal::faint)
                  | hit(hit_nice_step(-1))).build(),
                 Element{TextElement{.content = std::move(bar), .style = {},
                                     .wrap = TextWrap::NoWrap, .runs = std::move(runs)}},
-                (text(" +19") | nowrap | fgc(pal::faint)
+                (text(os::kWindows ? " Idle" : " +19") | nowrap | fgc(pal::faint)
                  | hit(hit_nice_step(+1))).build()
             )).build());
         }
@@ -117,7 +136,7 @@ private:
             text("cancel", Style{}.with_fg(pal::dim)) | nowrap
         )).build());
 
-        Element card = Panel("⚙", "RENICE", pal::teal)({v(std::move(body))});
+        Element card = Panel("⚙", os::kWindows ? "PRIORITY" : "RENICE", pal::teal)({v(std::move(body))});
         return (v((std::move(card) | width(card_w)))
                 | align(Align::Center) | justify(Justify::Center)
                 | grow(1) | padding(1)).build();

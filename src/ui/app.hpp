@@ -31,6 +31,7 @@
 
 #include "../core/sampler.hpp"
 #include "../core/config.hpp"
+#include "../core/os_terms.hpp"
 #include "state.hpp"
 #include "kill_plan.hpp"
 #include "proc_order.hpp"
@@ -527,7 +528,7 @@ struct App {
                 // Wheel DOWN lowers the nice value, matching the Down arrow at
                 // line ~1322 — a dial where the wheel and the arrow keys
                 // disagree about direction is worse than no wheel at all.
-                m.nicemenu->val = std::max(-20, m.nicemenu->val - 1);
+                m.nicemenu->val = os::priority_step(m.nicemenu->val, -1);
                 return {};
             }
             // The picker owns the wheel while it's open: it is the thing you
@@ -553,7 +554,7 @@ struct App {
                 return {};
             }
             if (m.nicemenu) {
-                m.nicemenu->val = std::min(19, m.nicemenu->val + 1);
+                m.nicemenu->val = os::priority_step(m.nicemenu->val, +1);
                 return {};
             }
             if (m.thememenu) { scroll_theme_list(m, -3); return {}; }
@@ -812,8 +813,8 @@ struct App {
         }
         if (m.nicemenu && hit && maya::hit_kind(*hit) == ui::HK_NiceStep) {
             m.nicemenu->val = maya::hit_index(*hit) == 1
-                ? std::min(19, m.nicemenu->val + 1)
-                : std::max(-20, m.nicemenu->val - 1);
+                ? os::priority_step(m.nicemenu->val, +1)
+                : os::priority_step(m.nicemenu->val, -1);
             return {};
         }
         if (m.sigmenu) {
@@ -1480,19 +1481,21 @@ struct App {
             }
             if (key(ev, maya::SpecialKey::Left) || key(ev, maya::SpecialKey::Down)
                 || key(ev, 'h') || key(ev, 'j')) {
-                m.nicemenu->val = std::max(-20, m.nicemenu->val - 1); return {};
+                m.nicemenu->val = os::priority_step(m.nicemenu->val, -1); return {};
             }
             if (key(ev, maya::SpecialKey::Right) || key(ev, maya::SpecialKey::Up)
                 || key(ev, 'l') || key(ev, 'k')) {
-                m.nicemenu->val = std::min(19, m.nicemenu->val + 1); return {};
+                m.nicemenu->val = os::priority_step(m.nicemenu->val, +1); return {};
             }
-            if (key(ev, maya::SpecialKey::PageDown)) { m.nicemenu->val = std::max(-20, m.nicemenu->val - 5); return {}; }
-            if (key(ev, maya::SpecialKey::PageUp))   { m.nicemenu->val = std::min(19, m.nicemenu->val + 5); return {}; }
+            if (key(ev, maya::SpecialKey::PageDown)) { m.nicemenu->val = os::priority_step(m.nicemenu->val, -1, 5); return {}; }
+            if (key(ev, maya::SpecialKey::PageUp))   { m.nicemenu->val = os::priority_step(m.nicemenu->val, +1, 5); return {}; }
             if (key(ev, maya::SpecialKey::Enter) || key(ev, 'y')) {
                 std::string err = renice_process(m.nicemenu->pid, m.nicemenu->val);
                 if (err.empty())
-                    m.toast = Toast{"reniced " + m.nicemenu->name + " to " +
-                                    (m.nicemenu->val > 0 ? "+" : "") + std::to_string(m.nicemenu->val), false};
+                    m.toast = Toast{os::kWindows
+                        ? m.nicemenu->name + " priority set to " + os::priority_class(m.nicemenu->val)
+                        : "reniced " + m.nicemenu->name + " to " +
+                              (m.nicemenu->val > 0 ? "+" : "") + std::to_string(m.nicemenu->val), false};
                 else
                     m.toast = Toast{err, true};
                 m.nicemenu.reset();

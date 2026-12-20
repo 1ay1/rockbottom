@@ -40,18 +40,21 @@ It verifies the SHA-256 the same way, installs `rb.exe` to
 `%LOCALAPPDATA%\Programs\rockbottom` and adds that directory to your user Path
 (no administrator rights needed).
 
-`rb --tray` keeps rb in the notification area. The icon is live, coloured by
-the verdict, and follows the light or dark taskbar. Pick its style: a CPU
-history chart with a memory gauge, CPU % as a number, or CPU, memory and GPU
-meters. Hover over it for health, CPU, RAM, GPU, network and the busiest
-process. Click it to open rb, or to bring back the window it already opened.
-The right-click menu has live CPU, memory, GPU, network and disk readings, plus
-the busiest processes and a **Memory hogs** list. Each process has **End task**
-(which asks first, checks the PID still belongs to the same process, and
-refuses Windows' critical processes), **Open file location** and **Copy command
-line**. The menu also has **Notify when critical** (one notification per bad
-episode, which respects Focus assist) and **Start with Windows**. It samples
-every 2 s, using about 0.5% of one core.
+On Windows, rb also lives in the notification area. Opening `rb` starts the
+tray icon (if it isn't running), and it stays when you close rb. Use
+`rb --no-tray` to skip it, or `rb --tray` to start only the icon. The icon is
+live, coloured by the verdict, and follows the light or dark taskbar. Pick its
+style: a CPU history chart with a memory gauge, CPU % as a number, or CPU,
+memory and GPU meters. Hover over it for health, CPU, RAM, GPU, network and the
+busiest process. Click it to open rb in Windows Terminal (or in the default
+terminal you picked in Windows settings). If rb is already open, the click
+brings that window forward instead of opening a copy. The right-click menu has
+live CPU, memory, GPU, network and disk readings, plus the busiest processes and
+a **Memory hogs** list. Each process has **End task** (which asks first, checks
+the PID still belongs to the same process, and refuses Windows' critical
+processes), **Open file location** and **Copy command line**. The menu also has
+**Start with Windows**. The tray never sends notifications. It samples every
+2 s, using about 0.5% of one core.
 
 Prebuilt binaries: Linux x86_64 and arm64, macOS on Apple Silicon, and Windows
 x64 (built with MSVC against the static C runtime, so no VC++ redistributable is

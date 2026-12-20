@@ -17,6 +17,7 @@
 #include <maya/widget/table.hpp>
 
 #include "../../core/metrics.hpp"
+#include "../../core/os_terms.hpp"
 #include "../state.hpp"
 #include "../theme.hpp"
 #include "../fmt.hpp"
@@ -174,7 +175,9 @@ private:
              .header_style = sortable, .hit_index = static_cast<int>(SortKey::Mem)},
             {.header = "MEM%", .align = ColumnAlign::Right, .keep = 5,
              .header_style = memp_st, .hit_index = static_cast<int>(SortKey::Mem)},
-            {.header = "DISK", .align = ColumnAlign::Right, .keep = 2,
+            // NT counts every byte a process reads or writes (files, pipes,
+            // devices) — calling that DISK would overstate it.
+            {.header = os::kWindows ? "I/O" : "DISK", .align = ColumnAlign::Right, .keep = 2,
              .header_style = sortable, .hit_index = static_cast<int>(SortKey::Io)},
             {.header = "S",    .align = ColumnAlign::Center, .keep = kKeepAlways,
              .header_style = inert, .hit_index = kNoHeaderHit},
@@ -344,9 +347,13 @@ private:
         const bool cpu_zero = disp_cpu < 0.05;
         if (cpu_zero) cpu_st = cell_st(hushed);
 
-        const char* dot = p.state == 'R' ? "●" : p.state == 'D' ? "◆" : "·";
+        // Windows: a suspended process (every thread paused) is something
+        // you did on purpose or something is wrong; either way it must not
+        // look like an ordinary idle row.
+        const bool suspended = os::kWindows && p.state == 'T';
+        const char* dot = p.state == 'R' ? "●" : p.state == 'D' ? "◆" : suspended ? "‖" : "·";
         LitColor dot_c = lift(p.state == 'R' ? pal::good
-                     : p.state == 'D' ? pal::crit : pal::faint);
+                     : p.state == 'D' ? pal::crit : suspended ? pal::hot : pal::faint);
 
         // The active sort column's values get brighter ink so the column the
         // table is ranked by reads as the "spine" of the list.
@@ -355,7 +362,7 @@ private:
         // root-owned rows wear the caution yellow — privileged processes pop
         // without shouting; everyone else gets the classic htop teal so the
         // USER column reads as its own colored band, distinct from NAME.
-        LitColor user_c = p.user == "root" ? pal::warn : pal::teal;
+        LitColor user_c = p.user == os::kSuperUser ? pal::warn : pal::teal;
 
         char cpu_txt[16];
         std::snprintf(cpu_txt, sizeof cpu_txt, "%5.1f", disp_cpu);

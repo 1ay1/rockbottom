@@ -19,6 +19,7 @@
 
 #include "sampler.hpp"
 #include "cluster_skew.hpp"
+#include "os_terms.hpp"
 
 #include <algorithm>
 #include <cstdio>
@@ -112,11 +113,11 @@ Verdict Sampler::judge(const Snapshot& s, double dt) const {
     if (swap_traffic > 5.0 * 1024 * 1024) {
         findings.push_back({90,
             "The machine is thrashing — RAM is overcommitted",
-            "paging " + humanize_rate(ByteRate{swap_traffic}) + " to swap; " +
+            "paging " + humanize_rate(ByteRate{swap_traffic}) + " to " + os::kSwap + "; " +
                 name_pid(top_mem) + " holds " + humanize_bytes(top_mem ? top_mem->rss : Bytes{})});
     } else if (swap_traffic > 256.0 * 1024) {
         findings.push_back({55,
-            "Memory pressure — actively swapping",
+            os::kSwapping,
             "paging " + humanize_rate(ByteRate{swap_traffic}) +
                 "; available RAM down to " + humanize_bytes(s.mem.available)});
     }
@@ -124,7 +125,7 @@ Verdict Sampler::judge(const Snapshot& s, double dt) const {
     // ── 2. OOM proximity: absolute available matters more than percent ──────
     if (avail_gb < 0.35 && s.mem.total.value > (2ull << 30)) {
         findings.push_back({95,
-            "Nearly out of memory — OOM killer is close",
+            os::kOutOfMemory,
             "only " + humanize_bytes(s.mem.available) + " available; biggest holder is " +
                 name_pid(top_mem) + " at " + humanize_bytes(top_mem ? top_mem->rss : Bytes{})});
     } else if (mem > 90 || mem_stall > 20) {

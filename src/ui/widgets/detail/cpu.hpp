@@ -239,8 +239,8 @@ inline std::vector<Element> cpu_body(const Snapshot& s, const Ctx& cx) {
                 std::string(humanize_bytes(s.mem.total)) + " used",
             load_color(mu), cx.wide ? 34 : 0));
         if (s.mem.swap_total.value > 0 && s.mem.swap_usage().v > 0.01)
-            B.push_back(bar("swap", s.mem.swap_usage().v,
-                std::string(humanize_bytes(s.mem.swap_used)) + " swapped out",
+            B.push_back(bar(os::kWindows ? "page file" : "swap", s.mem.swap_usage().v,
+                std::string(humanize_bytes(s.mem.swap_used)) + (os::kWindows ? " in the page file" : " swapped out"),
                 s.mem.swap_usage().v > 0.5 ? pal::crit : pal::hot, cx.wide ? 34 : 0));
     }
 

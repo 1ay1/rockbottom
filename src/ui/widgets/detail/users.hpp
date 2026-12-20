@@ -139,7 +139,7 @@ inline maya::TableRow user_row(const UserStat& u, double total_cpu,
         if (u.sessions > 0) label += " \xe2\x97\x8f" + std::to_string(u.sessions);
         else if (u.system)  label += " \xc2\xb7svc";
         row.cells.push_back(TableCell{}.span(label,
-            Style{}.with_bold().with_fg(u.user == "root" ? pal::crit
+            Style{}.with_bold().with_fg(u.user == os::kSuperUser ? pal::crit
                                       : u.user == "?"   ? pal::dim
                                       : u.system        ? pal::dim
                                       : u.sessions > 0  ? pal::good : pal::text)));
@@ -347,7 +347,7 @@ inline std::vector<Element> user_dash_body(const UserStat& u, const Snapshot& s,
     {
         std::string sub;
         if (u.has_account) {
-            sub = "uid " + std::to_string(u.uid);
+            sub = std::string(os::kUid) + " " + std::to_string(u.uid);
             if (u.system) sub += " \xc2\xb7 system account";
             if (!u.gecos.empty()) sub += " \xc2\xb7 " + u.gecos;
         } else if (u.user == "?") {
@@ -541,7 +541,8 @@ inline std::vector<Element> user_dash_body(const UserStat& u, const Snapshot& s,
                 "source", u.disk_source != DiskSource::None ? disk_source_label(u.disk_source) : "\xe2\x80\x94",
                 pal::label,
                 "home", u.home.empty() ? "\xe2\x80\x94" : u.home, pal::label,
-                "shell", u.shell.empty() ? "\xe2\x80\x94" : u.shell, pal::label));
+                os::kWindows ? "" : "shell",
+                os::kWindows ? "" : (u.shell.empty() ? "\xe2\x80\x94" : u.shell), pal::label));
         }
     }
     L.push_back(gap_row());

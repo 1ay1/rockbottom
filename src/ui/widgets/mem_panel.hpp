@@ -8,6 +8,7 @@
 #include <maya/maya.hpp>
 
 #include "../../core/metrics.hpp"
+#include "../../core/os_terms.hpp"
 #include "../theme.hpp"
 #include "../fmt.hpp"
 #include "meter.hpp"
@@ -142,7 +143,7 @@ public:
             std::string tail = traffic > 1024
                 ? "paging " + humanize_rate(ByteRate{traffic})
                 : humanize_bytes(mem_.swap_used) + " / " + humanize_bytes(mem_.swap_total);
-            rows.push_back(row("SWP", sf, tail, pal::mem_ac, pc, sc));
+            rows.push_back(row(os::kSwapShort, sf, tail, pal::mem_ac, pc, sc));
         }
 
         return Panel("▤", "MEMORY", pal::mem_ac)

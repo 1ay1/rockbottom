@@ -14,13 +14,11 @@
 //   menu     live CPU/load, memory, GPU, network and disk; the busiest
 //            processes (and a Memory hogs submenu), each with End task,
 //            Open file location and Copy command line; the icon style;
-//            "Notify when critical", "Start with Windows", Exit. Follows
-//            the system's dark mode.
+//            "Start with Windows", Exit. Follows the system's dark mode.
 //   styles   CPU history + memory gauge, CPU % as a number, or CPU / memory
 //            / GPU meters (remembered in HKCU\Software\rockbottom).
-//   alerts   one notification when the verdict has been Critical for three
-//            samples in a row, then silence until the machine calms down
-//            (and at most one per 10 minutes). Clicking it opens rb.
+//   quiet    never a notification or toast: the icon is the status. A
+//            failed menu action answers with a dialog, nothing else.
 //
 // Process model: `rb --tray` relaunches the binary detached (no console) as
 // `rb --tray-host` and returns the prompt. "Start with Windows" registers the
@@ -46,6 +44,7 @@
 #include <winsock2.h>
 #include <windows.h>
 #include <shellapi.h>
+#include <tlhelp32.h>
 
 #include "../core/sampler.hpp"
 #include "../core/units.hpp"
@@ -73,15 +72,12 @@ constexpr wchar_t kMutex[]     = L"Local\\rockbottom.tray";
 constexpr wchar_t kRunKey[]    = L"Software\\Microsoft\\Windows\\CurrentVersion\\Run";
 constexpr wchar_t kRunValue[]  = L"rockbottom";
 constexpr wchar_t kPrefsKey[]  = L"Software\\rockbottom";
-constexpr wchar_t kAlertsPref[] = L"TrayAlerts";
-
 constexpr UINT     kMsgNotify = WM_APP + 1;   // notification-icon callback
-constexpr UINT     kMsgHello  = WM_APP + 2;   // a second `rb --tray` was run
 constexpr UINT     kIconId    = 1;
 constexpr UINT_PTR kTimerId   = 1;
 constexpr UINT     kSampleMs  = 2000;
 
-enum : UINT { kCmdOpen = 100, kCmdAlerts, kCmdAutostart, kCmdExit,
+enum : UINT { kCmdOpen = 100, kCmdAutostart, kCmdExit,
               kCmdStyleGraph, kCmdStyleNumber, kCmdStyleMeters,
               kCmdProcBase = 1000 };   // + index * 4 + ProcAction
 enum ProcAction : UINT { kActEnd = 0, kActLocate = 1, kActCopy = 2 };
@@ -143,13 +139,6 @@ std::wstring exe_path() {
 
 // ── registry: preferences + sign-in launch ──────────────────────────────────
 
-bool read_pref(const wchar_t* name, bool fallback) {
-    DWORD v = 0, sz = sizeof v;
-    if (::RegGetValueW(HKEY_CURRENT_USER, kPrefsKey, name, RRF_RT_REG_DWORD, nullptr, &v, &sz) != ERROR_SUCCESS)
-        return fallback;
-    return v != 0;
-}
-
 DWORD read_dword(const wchar_t* name, DWORD fallback) {
     DWORD v = 0, sz = sizeof v;
     if (::RegGetValueW(HKEY_CURRENT_USER, kPrefsKey, name, RRF_RT_REG_DWORD, nullptr, &v, &sz) != ERROR_SUCCESS)
@@ -158,11 +147,6 @@ DWORD read_dword(const wchar_t* name, DWORD fallback) {
 }
 
 void write_dword(const wchar_t* name, DWORD v) {
-    ::RegSetKeyValueW(HKEY_CURRENT_USER, kPrefsKey, name, REG_DWORD, &v, sizeof v);
-}
-
-void write_pref(const wchar_t* name, bool on) {
-    const DWORD v = on ? 1 : 0;
     ::RegSetKeyValueW(HKEY_CURRENT_USER, kPrefsKey, name, REG_DWORD, &v, sizeof v);
 }
 
@@ -514,14 +498,7 @@ struct Tray {
     bool  light = false;
     bool  icon_added = false;
 
-    bool  alerts = true;
-    int   critical_streak = 0;
-    bool  alerted_this_episode = false;
-    std::optional<clock_t_::time_point> last_alert;
-
-    HANDLE child = nullptr;   // the rb window we opened, if any
-    DWORD  child_pid = 0;
-    clock_t_::time_point child_started{};
+    clock_t_::time_point last_launch{};   // when we last opened an rb window
 
     IconStyle style = IconStyle::Graph;
 
@@ -536,7 +513,6 @@ struct Tray {
 
     ~Tray() {
         if (icon) ::DestroyIcon(icon);
-        if (child) ::CloseHandle(child);
     }
 
     // ── sampling ──
@@ -544,7 +520,6 @@ struct Tray {
         snap = sampler.sample(SortKey::Cpu);
         have_snap = true;
         refresh_icon();
-        check_alert();
     }
 
     const ProcInfo* top_proc(std::size_t rank) const {
@@ -640,30 +615,12 @@ struct Tray {
         refresh_icon();
     }
 
-    void notify(const std::wstring& title, const std::wstring& body, DWORD kind) {
-        NOTIFYICONDATAW nid = base(NIF_INFO);
-        put(nid.szInfoTitle, title);
-        put(nid.szInfo, body);
-        nid.dwInfoFlags = kind;
-        ::Shell_NotifyIconW(NIM_MODIFY, &nid);
-    }
-
-    // One notification per bad episode: Critical for three samples (6 s) in a
-    // row, never again until the machine is back to calm or busy, and never
-    // twice in 10 minutes. Respects Focus assist (quiet time).
-    void check_alert() {
-        const Health lv = snap.verdict.level;
-        if (lv == Health::Critical) ++critical_streak;
-        else critical_streak = 0;
-        if (lv <= Health::Busy) alerted_this_episode = false;
-        if (!alerts || alerted_this_episode || critical_streak < 3) return;
-        const auto now = clock_t_::now();
-        if (last_alert && now - *last_alert < std::chrono::minutes(10)) return;
-        alerted_this_episode = true;
-        last_alert = now;
-        std::wstring body = widen(snap.verdict.detail);
-        body = clip(body, 200) + (body.empty() ? L"" : L"\n") + L"Click to open rockbottom.";
-        notify(widen(snap.verdict.headline), body, NIIF_ERROR | NIIF_RESPECT_QUIET_TIME);
+    // The tray never raises a notification: the icon IS the status. The only
+    // message it ever shows is the answer to something the user just clicked
+    // that didn't work, and that is a dialog, not a toast.
+    void report(const std::wstring& title, const std::wstring& body) const {
+        const std::wstring text = title + L"\n\n" + body;
+        ::MessageBoxW(hwnd, text.c_str(), L"rockbottom", MB_OK | MB_ICONWARNING | MB_SETFOREGROUND | MB_TOPMOST);
     }
 
     // ── opening rb ──
@@ -679,43 +636,124 @@ struct Tray {
         if (!w) return false;
         HWND top = ::GetAncestor(w, GA_ROOTOWNER);
         if (!top) top = w;
+        // A pseudo-console with no owning window (a terminal embedded in
+        // an editor, a headless host): nothing to bring forward.
+        if (top == w && !::IsWindowVisible(w)) return false;
         if (::IsIconic(top)) ::ShowWindow(top, SW_RESTORE);
-        else if (!::IsWindowVisible(top)) ::ShowWindow(top, SW_SHOW);
         ::SetForegroundWindow(top);
         return true;
     }
 
-    void open_tui() {
-        if (child && ::WaitForSingleObject(child, 0) == WAIT_TIMEOUT) {
-            // Just launched (a double click is two selects): its console may
-            // not exist yet. Don't start a second one.
-            if (clock_t_::now() - child_started < std::chrono::seconds(3)) return;
-            if (focus_console_of(child_pid)) return;
+    // An rb TUI already running from this same binary (any of them: opened
+    // from here, the Start menu or a shell). The tray host is the only other
+    // long-lived rb, and it's us.
+    DWORD running_tui() const {
+        const HANDLE snapshot = ::CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+        if (snapshot == INVALID_HANDLE_VALUE) return 0;
+        const std::wstring base = exe.substr(exe.find_last_of(L"\\/") + 1);
+        const DWORD self = ::GetCurrentProcessId();
+        DWORD found = 0;
+        PROCESSENTRY32W pe{};
+        pe.dwSize = sizeof pe;
+        for (BOOL ok = ::Process32FirstW(snapshot, &pe); ok && !found; ok = ::Process32NextW(snapshot, &pe)) {
+            if (pe.th32ProcessID == self || ::_wcsicmp(pe.szExeFile, base.c_str()) != 0) continue;
+            if (HANDLE h = ::OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pe.th32ProcessID)) {
+                wchar_t path[MAX_PATH * 4];
+                DWORD len = static_cast<DWORD>(std::size(path));
+                if (::QueryFullProcessImageNameW(h, 0, path, &len) && ::_wcsicmp(path, exe.c_str()) == 0)
+                    found = pe.th32ProcessID;
+                ::CloseHandle(h);
+            }
         }
-        if (child) { ::CloseHandle(child); child = nullptr; child_pid = 0; }
+        ::CloseHandle(snapshot);
+        return found;
+    }
 
-        // A new console: Windows hands it to the user's default terminal
-        // (Windows Terminal, conhost, ...), exactly as if rb were started
-        // from the Start menu. Start in the profile directory, not wherever
-        // the tray happened to be launched from.
-        std::wstring cmd = L"\"" + exe + L"\"";
-        wchar_t home[MAX_PATH];
-        const DWORD hl = ::GetEnvironmentVariableW(L"USERPROFILE", home, MAX_PATH);
+    // Windows Terminal, if installed. Its App Execution Alias lives in
+    // %LOCALAPPDATA%\Microsoft\WindowsApps, which a process started at
+    // sign-in doesn't always have on PATH, so look there explicitly too.
+    static std::wstring windows_terminal() {
+        wchar_t buf[MAX_PATH];
+        if (::SearchPathW(nullptr, L"wt.exe", nullptr, MAX_PATH, buf, nullptr)) return buf;
+        wchar_t la[MAX_PATH];
+        const DWORD n = ::GetEnvironmentVariableW(L"LOCALAPPDATA", la, MAX_PATH);
+        if (n > 0 && n < MAX_PATH) {
+            const std::wstring p = std::wstring(la, n) + L"\\Microsoft\\WindowsApps\\wt.exe";
+            if (::GetFileAttributesW(p.c_str()) != INVALID_FILE_ATTRIBUTES) return p;
+        }
+        return {};
+    }
+
+    // Did the user pick a specific third-party terminal as Windows' "Default
+    // terminal application"? Then a new console goes there and we leave it
+    // alone. Unset, "Let Windows decide" and the console host all mean "no
+    // preference", and Windows Terminal is the better place for rb.
+    static bool custom_default_terminal() {
+        wchar_t guid[64];
+        DWORD sz = sizeof guid;
+        if (::RegGetValueW(HKEY_CURRENT_USER, L"Console\\%%Startup", L"DelegationTerminal",
+                           RRF_RT_REG_SZ, nullptr, guid, &sz) != ERROR_SUCCESS)
+            return false;
+        static constexpr const wchar_t* kNoPreference[] = {
+            L"{00000000-0000-0000-0000-000000000000}",   // Let Windows decide
+            L"{B23D10C0-E52E-411E-9D5B-C09FDF709C7D}",   // Windows Console Host
+            L"{E12CFF52-A866-4C77-9A90-F570A7AA2C6B}",   // Windows Terminal
+            L"{86633F1F-6454-40EC-89CE-DA4EBA977EE2}",   // Windows Terminal Preview
+            L"{06EC847C-C0A5-46B8-92CB-7C92F6E35CD5}",   // Windows Terminal Canary
+        };
+        for (const wchar_t* g : kNoPreference)
+            if (::_wcsicmp(guid, g) == 0) return false;
+        return guid[0] != L'\0';
+    }
+
+    void open_tui() {
+        // A click on the icon goes to the rb that's already open, if any —
+        // never a second copy. (A double click is two selects, and a window
+        // that was just launched has no console to find yet: hold off.)
+        if (clock_t_::now() - last_launch < std::chrono::seconds(3)) return;
+        if (const DWORD pid = running_tui(); pid && focus_console_of(pid)) return;
+
+        wchar_t home_buf[MAX_PATH];
+        const DWORD hl = ::GetEnvironmentVariableW(L"USERPROFILE", home_buf, MAX_PATH);
+        const std::wstring home = (hl > 0 && hl < MAX_PATH) ? std::wstring(home_buf, hl) : std::wstring{};
+
+        // In the terminal the user lives in: Windows Terminal unless they
+        // chose another default, in which case a new console is routed to
+        // their choice by Windows itself. Starts in the profile directory,
+        // not wherever the tray happened to be launched from.
+        std::wstring app, cmd;
+        DWORD flags = 0;
+        const std::wstring wt = custom_default_terminal() ? std::wstring{} : windows_terminal();
+        if (!wt.empty()) {
+            app = wt;
+            cmd = L"\"" + wt + L"\" -w new new-tab --title rockbottom"
+                + (home.empty() ? L"" : L" -d \"" + home + L"\"") + L" \"" + exe + L"\"";
+            flags = CREATE_NO_WINDOW;
+        } else {
+            app = exe;
+            cmd = L"\"" + exe + L"\"";
+            flags = CREATE_NEW_CONSOLE;
+        }
         STARTUPINFOW si{};
         si.cb = sizeof si;
         wchar_t title[] = L"rockbottom";
         si.lpTitle = title;
         PROCESS_INFORMATION pi{};
-        if (!::CreateProcessW(exe.c_str(), cmd.data(), nullptr, nullptr, FALSE, CREATE_NEW_CONSOLE,
-                              nullptr, (hl > 0 && hl < MAX_PATH) ? home : nullptr, &si, &pi)) {
-            notify(L"rockbottom", L"Couldn't start rb: error " + std::to_wstring(::GetLastError()), NIIF_WARNING);
+        const wchar_t* cwd = home.empty() ? nullptr : home.c_str();
+        BOOL ok = ::CreateProcessW(app.c_str(), cmd.data(), nullptr, nullptr, FALSE, flags, nullptr, cwd, &si, &pi);
+        if (!ok && !wt.empty()) {   // Terminal present but unlaunchable: a plain console still works
+            cmd = L"\"" + exe + L"\"";
+            ok = ::CreateProcessW(exe.c_str(), cmd.data(), nullptr, nullptr, FALSE, CREATE_NEW_CONSOLE,
+                                  nullptr, cwd, &si, &pi);
+        }
+        if (!ok) {
+            report(L"Couldn't open rockbottom.", L"Windows error " + std::to_wstring(::GetLastError()) + L".");
             return;
         }
         ::CloseHandle(pi.hThread);
-        child = pi.hProcess;
-        child_pid = pi.dwProcessId;
-        child_started = clock_t_::now();
-        ::AllowSetForegroundWindow(pi.dwProcessId);
+        ::CloseHandle(pi.hProcess);
+        last_launch = clock_t_::now();
+        ::AllowSetForegroundWindow(ASFW_ANY);
     }
 
     // ── process actions ──
@@ -732,7 +770,7 @@ struct Tray {
 
     void end_task(const MenuProc& p) {
         const std::wstring who = p.name + L" (PID " + std::to_wstring(p.pid) + L")";
-        if (p.pid <= 4) { notify(L"Can't end " + who, L"It's part of Windows.", NIIF_WARNING); return; }
+        if (p.pid <= 4) { report(L"Can't end " + who + L".", L"It's part of Windows."); return; }
         const std::wstring q = L"End " + who + L"?\n\nAny unsaved work in it will be lost.";
         if (::MessageBoxW(hwnd, q.c_str(), L"rockbottom",
                           MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2 | MB_SETFOREGROUND | MB_TOPMOST) != IDYES)
@@ -741,11 +779,10 @@ struct Tray {
                                  static_cast<DWORD>(p.pid));
         if (!h) {
             const DWORD err = ::GetLastError();
-            notify(L"Couldn't end " + who,
+            report(L"Couldn't end " + who + L".",
                    err == ERROR_ACCESS_DENIED ? L"It belongs to another user or to Windows: "
                                                 L"that needs rb running as administrator."
-                                              : L"It has already exited.",
-                   NIIF_WARNING);
+                                              : L"It has already exited.");
             return;
         }
         std::wstring fail;
@@ -757,7 +794,7 @@ struct Tray {
         else if (!::TerminateProcess(h, 1))
             fail = L"Windows refused (error " + std::to_wstring(::GetLastError()) + L").";
         ::CloseHandle(h);
-        if (!fail.empty()) notify(L"Couldn't end " + who, fail, NIIF_WARNING);
+        if (!fail.empty()) report(L"Couldn't end " + who + L".", fail);
         else sample();   // drop it from the icon and tooltip now, not in 2 s
     }
 
@@ -770,8 +807,8 @@ struct Tray {
             ::CloseHandle(h);
         }
         if (path.empty()) {
-            notify(L"Can't locate " + p.name, L"Windows won't reveal this process's file without administrator rights.",
-                   NIIF_WARNING);
+            report(L"Can't locate " + p.name + L".",
+                   L"Windows won't reveal this process's file without administrator rights.");
             return;
         }
         const std::wstring args = L"/select,\"" + path + L"\"";
@@ -870,7 +907,6 @@ struct Tray {
                                  kCmdStyleGraph + static_cast<UINT>(style), MF_BYCOMMAND);
             ::AppendMenuW(m, MF_POPUP, reinterpret_cast<UINT_PTR>(st), L"Icon");
         }
-        ::AppendMenuW(m, MF_STRING | (alerts ? MF_CHECKED : 0), kCmdAlerts, L"Notify when critical");
         ::AppendMenuW(m, MF_STRING | (autostart_enabled() ? MF_CHECKED : 0), kCmdAutostart, L"Start with Windows");
         ::AppendMenuW(m, MF_SEPARATOR, 0, nullptr);
         ::AppendMenuW(m, MF_STRING, kCmdExit, L"Exit");
@@ -892,10 +928,6 @@ struct Tray {
                 style = static_cast<IconStyle>(cmd - kCmdStyleGraph);
                 write_dword(kStylePref, static_cast<DWORD>(style));
                 refresh_icon();
-                break;
-            case kCmdAlerts:
-                alerts = !alerts;
-                write_pref(kAlertsPref, alerts);
                 break;
             case kCmdAutostart: set_autostart(exe, !autostart_enabled()); break;
             case kCmdExit: ::DestroyWindow(hwnd); break;
@@ -932,7 +964,6 @@ LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             switch (LOWORD(lp)) {
                 case NIN_SELECT:
                 case NIN_KEYSELECT:
-                case NIN_BALLOONUSERCLICK:
                     t->open_tui();
                     break;
                 case WM_CONTEXTMENU:
@@ -940,10 +971,6 @@ LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
                     break;
                 default: break;
             }
-            return 0;
-        case kMsgHello:
-            if (t) t->notify(L"rockbottom is already running",
-                             L"It's in the notification area. Click the icon to open it.", NIIF_INFO);
             return 0;
         case WM_SETTINGCHANGE:
         case WM_DISPLAYCHANGE:
@@ -962,21 +989,15 @@ LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     }
 }
 
-}  // namespace
+bool tray_running() { return ::FindWindowW(kClass, L"rockbottom") != nullptr; }
 
-int start() {
-    if (HWND w = ::FindWindowW(kClass, nullptr)) {
-        ::PostMessageW(w, kMsgHello, 0, 0);
-        std::puts("rockbottom is already running in the notification area.");
-        return 0;
-    }
+// Start the host detached: no console, so closing this terminal doesn't take
+// the tray with it. Break away from the terminal's job object where allowed
+// (some hosts kill their whole job on close); retry inside it if not.
+DWORD spawn_host() {
     const std::wstring exe = exe_path();
-    if (exe.empty()) { std::fputs("rb: can't find its own executable\n", stderr); return 1; }
-
-    // Detached: no console, so closing this terminal doesn't take the tray
-    // with it. Break away from the terminal's job object where allowed (some
-    // hosts kill their whole job on close); retry inside it if not.
-    std::wstring cmd = L"\"" + exe + L"\" --tray-host --announce";
+    if (exe.empty()) return ERROR_FILE_NOT_FOUND;
+    std::wstring cmd = L"\"" + exe + L"\" --tray-host";
     STARTUPINFOW si{};
     si.cb = sizeof si;
     PROCESS_INFORMATION pi{};
@@ -986,25 +1007,39 @@ int start() {
     if (!ok)
         ok = ::CreateProcessW(exe.c_str(), cmd.data(), nullptr, nullptr, FALSE, base,
                               nullptr, nullptr, &si, &pi);
-    if (!ok) {
-        std::fprintf(stderr, "rb: couldn't start the tray (error %lu)\n", ::GetLastError());
-        return 1;
-    }
+    if (!ok) return ::GetLastError();
     ::CloseHandle(pi.hThread);
     ::CloseHandle(pi.hProcess);
+    return 0;
+}
+
+}  // namespace
+
+void ensure_running() {
+    if (!tray_running()) (void)spawn_host();
+}
+
+int start() {
+    if (tray_running()) {
+        std::puts("rockbottom is already running in the notification area.");
+        return 0;
+    }
+    if (const DWORD err = spawn_host()) {
+        std::fprintf(stderr, "rb: couldn't start the tray (error %lu)\n", err);
+        return 1;
+    }
     std::puts("rockbottom is now in the notification area: click its icon to open it,\n"
               "right-click for live readings and \"Start with Windows\".");
     return 0;
 }
 
-int host(bool announce) {
+int host() {
     // Started through a headless console at sign-in (or detached by start()):
     // either way there is nobody to talk to on a console.
     ::FreeConsole();
 
     HANDLE mutex = ::CreateMutexW(nullptr, FALSE, kMutex);
     if (mutex && ::GetLastError() == ERROR_ALREADY_EXISTS) {
-        if (HWND w = ::FindWindowW(kClass, nullptr)) ::PostMessageW(w, kMsgHello, 0, 0);
         ::CloseHandle(mutex);
         return 0;
     }
@@ -1023,7 +1058,6 @@ int host(bool announce) {
 
     auto tray = std::make_unique<Tray>();
     tray->exe = exe_path();
-    tray->alerts = read_pref(kAlertsPref, true);
     tray->style = static_cast<IconStyle>(std::min<DWORD>(read_dword(kStylePref, 0), 2));
     // A stale sign-in entry (rb moved or reinstalled elsewhere) is repointed
     // at this binary rather than left launching nothing.
@@ -1040,16 +1074,12 @@ int host(bool announce) {
     tray->taskbar_created = ::RegisterWindowMessageW(L"TaskbarCreated");
     // Let a non-elevated explorer / `rb --tray` reach us if we run elevated.
     ::ChangeWindowMessageFilterEx(tray->hwnd, tray->taskbar_created, MSGFLT_ALLOW, nullptr);
-    ::ChangeWindowMessageFilterEx(tray->hwnd, kMsgHello, MSGFLT_ALLOW, nullptr);
 
     // Prime the deltas (the first sample has no interval), then draw.
     (void)tray->sampler.sample(SortKey::Cpu, /*fast=*/true);
     tray->light = taskbar_is_light();
     tray->icon_px = small_icon_px();
     tray->sample();
-    if (announce)
-        tray->notify(L"rockbottom is running",
-                     L"Click the icon to open it; right-click for live readings and options.", NIIF_INFO);
 
     // Coalescable: the 2 s tick may slide by up to 250 ms to share a wakeup
     // with other timers, which is free battery for a number nobody times.

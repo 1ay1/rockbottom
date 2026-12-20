@@ -105,7 +105,9 @@ inline std::vector<Element> proc_body(const Snapshot& s, const Ctx& cx, const Pr
         text("  PID " + std::to_string(p.pid)) | nowrap | Bold | fgc(pal::proc_ac),
         Element{blank()} | grow(1),
         text(p.state == 'R' ? "● running" : p.state == 'D' ? "◆ blocked"
-             : p.state == 'Z' ? "✝ zombie" : p.state == 'T' ? "⏸ stopped" : "○ sleeping")
+             : p.state == 'Z' ? "✝ zombie"
+             : p.state == 'T' ? std::string("⏸ ") + os::kStopped
+             : std::string(os::kWindows ? "○ waiting" : "○ sleeping"))
             | nowrap | Bold
             | fgc(p.state == 'R' ? pal::good : p.state == 'D' ? pal::crit
                   : p.state == 'Z' ? pal::hot : pal::dim)
@@ -127,7 +129,7 @@ inline std::vector<Element> proc_body(const Snapshot& s, const Ctx& cx, const Pr
         }
         b.push_back(kv("parent", parent, pal::label, 14));
         b.push_back(kv3(
-            "owner", p.user, p.user == "root" ? pal::warn : pal::teal,
+            "owner", p.user, p.user == os::kSuperUser ? pal::warn : pal::teal,
             "age", age_txt, pal::text,
             "", "", pal::dim));
     }
@@ -181,12 +183,12 @@ inline std::vector<Element> proc_body(const Snapshot& s, const Ctx& cx, const Pr
         b.push_back(kv3(
             "resident", humanize_bytes(p.rss), pal::mem_ac,
             "virtual", p.virt.value ? humanize_bytes(p.virt) : "n/a", pal::label,
-            "footprint", p.footprint.value ? humanize_bytes(p.footprint) : "n/a", pal::mem_ac));
+            os::kFootprint, p.footprint.value ? humanize_bytes(p.footprint) : "n/a", pal::mem_ac));
         b.push_back(kv3(
             "of total ram", fmt::pct(p.mem_share.v), pal::label,
             "page faults", fmt::count(p.faults_ps) + "/s",
             p.faults_ps > 10000 ? pal::hot : p.faults_ps > 0.5 ? pal::text : pal::dim,
-            "disk pageins", fmt::count(static_cast<double>(p.pageins)),
+            os::kPageins, fmt::count(static_cast<double>(p.pageins)),
             pal::label));
         if (p.faults_ps > 50000)
             b.push_back(verdict("▲ faulting very hard — allocating or touching new memory at a furious rate", pal::hot));
@@ -197,14 +199,23 @@ inline std::vector<Element> proc_body(const Snapshot& s, const Ctx& cx, const Pr
     b.push_back(section("I/O & SCHEDULING", pal::proc_ac));
     const double ior = p.io_read.per_sec, iow = p.io_write.per_sec;
     b.push_back(kv3(
-        "disk read", ior > 1 ? humanize_rate(p.io_read) : "idle", ior > 512 ? pal::teal : pal::dim,
-        "disk write", iow > 1 ? humanize_rate(p.io_write) : "idle", iow > 512 ? pal::hot : pal::dim,
+        os::kIoRead, ior > 1 ? humanize_rate(p.io_read) : "idle", ior > 512 ? pal::teal : pal::dim,
+        os::kIoWrite, iow > 1 ? humanize_rate(p.io_write) : "idle", iow > 512 ? pal::hot : pal::dim,
         "threads", std::to_string(p.threads), p.threads > 64 ? pal::hot : pal::text));
-    b.push_back(kv3(
-        "priority", std::to_string(p.prio), pal::label,
-        "nice", std::to_string(p.nice), p.nice < 0 ? pal::hot : pal::label,
-        "open files", p.fds >= 0 ? std::to_string(p.fds) : "n/a",
-        p.fds > 512 ? pal::hot : pal::label));
+    if (os::kWindows)
+        // Windows speaks priority CLASSES (Task Manager's "Set priority");
+        // the base priority number is the scheduler's view of the same thing.
+        b.push_back(kv3(
+            "priority", os::priority_class(p.nice), p.nice < 0 ? pal::hot : pal::label,
+            "base prio", std::to_string(p.prio), pal::label,
+            os::kHandles, p.fds >= 0 ? std::to_string(p.fds) : "n/a",
+            p.fds > os::kHandlesHot ? pal::hot : pal::label));
+    else
+        b.push_back(kv3(
+            "priority", std::to_string(p.prio), pal::label,
+            "nice", std::to_string(p.nice), p.nice < 0 ? pal::hot : pal::label,
+            os::kHandles, p.fds >= 0 ? std::to_string(p.fds) : "n/a",
+            p.fds > os::kHandlesHot ? pal::hot : pal::label));
     if (p.csw_ps > 0.5)
         b.push_back(kv3(
             "ctx switches", fmt::count(p.csw_ps) + "/s",
@@ -317,10 +328,12 @@ inline std::vector<Element> proc_body(const Snapshot& s, const Ctx& cx, const Pr
     // ── state ────────────────────────────────────────────────────────────────
     b.push_back(section("STATE", pal::proc_ac));
     const char* st = p.state == 'R' ? "running — on a core right now"
-                   : p.state == 'S' ? "sleeping — parked, waiting for an event"
+                   : p.state == 'S' ? (os::kWindows ? "waiting — every thread is parked until something happens"
+                                                    : "sleeping — parked, waiting for an event")
                    : p.state == 'D' ? "◆ uninterruptible — wedged on I/O, can't even be killed until it returns"
                    : p.state == 'Z' ? "zombie — dead but its parent hasn't reaped it"
-                   : p.state == 'T' ? "stopped — suspended (SIGSTOP)"
+                   : p.state == 'T' ? (os::kWindows ? "suspended — every thread is paused (l → resume)"
+                                                    : "stopped — suspended (SIGSTOP)")
                    : "unknown";
     const maya::LitColor sc = p.state == 'R' ? pal::good : p.state == 'D' ? pal::crit
                          : p.state == 'Z' ? pal::hot : pal::dim;
@@ -356,7 +369,7 @@ inline std::vector<Element> proc_body(const Snapshot& s, const Ctx& cx, const Pr
         text("  x") | nowrap | Bold | fgc(pal::warn), text("·stop   ") | nowrap | fgc(pal::dim),
         text("K") | nowrap | Bold | fgc(pal::crit), text("·kill   ") | nowrap | fgc(pal::dim),
         text("l") | nowrap | Bold | fgc(pal::hot), text("·signal   ") | nowrap | fgc(pal::dim),
-        text("r") | nowrap | Bold | fgc(pal::sky), text("·renice   ") | nowrap | fgc(pal::dim),
+        text("r") | nowrap | Bold | fgc(pal::sky), text(std::string("·") + os::kRenice + "   ") | nowrap | fgc(pal::dim),
         text("X") | nowrap | Bold | fgc(pal::crit), text("·end-all-by-name   ") | nowrap | fgc(pal::dim),
         text("T") | nowrap | Bold | fgc(pal::crit), text("·end whole subtree") | nowrap | fgc(pal::dim)
     )).build());

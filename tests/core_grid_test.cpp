@@ -1300,10 +1300,19 @@ int main() {
         const ui::detail::Ctx cx = ui::detail::Ctx::make(130, 70, 0);
 
         const auto mem = render_body(ui::detail::mem_body(s, cx));
+#if MAYA_PLATFORM_WIN32
+        // Windows has neither facility: the section would only ever read
+        // "none / off", so it isn't drawn; the page file is named as such.
+        check(!contains_text(mem, "HUGEPAGES & NUMA"),
+              "MEMORY omits Linux-only hugepage/NUMA telemetry on Windows");
+        check(contains_text(mem, "PAGE FILE") && !contains_text(mem, "OOM killer"),
+              "MEMORY speaks Windows terms (page file, no OOM killer)");
+#else
         check(contains_text(mem, "HUGEPAGES & NUMA"),
               "MEMORY always labels hugepage and NUMA telemetry");
         check(contains_text(mem, "none configured") && contains_text(mem, "numa balancing"),
               "MEMORY reports an explicit no-pool / NUMA-off baseline");
+#endif
 
         const auto net = render_body(ui::detail::net_body(s, cx));
         check(contains_text(net, "rx errors") && contains_text(net, "tx errors") &&
@@ -1340,8 +1349,10 @@ int main() {
         const auto active_mem = render_body(ui::detail::mem_body(active, cx));
         const auto active_net = render_body(ui::detail::net_body(active, cx));
         const auto active_disk = render_body(ui::detail::disk_body(active, cx));
+#if !MAYA_PLATFORM_WIN32
         check(contains_text(active_mem, "pool in use") && contains_text(active_mem, "hint faults"),
               "MEMORY renders hugepage use and NUMA fault evidence");
+#endif
         check(contains_text(active_net, "drops/s") && contains_text(active_net, "link errors/s"),
               "NETWORK renders live error and drop-rate warnings");
         check(contains_text(active_disk, "88.0 ms") && contains_text(active_disk, "90% worn") &&

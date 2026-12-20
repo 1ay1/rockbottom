@@ -37,14 +37,11 @@ int main(int argc, char** raw_argv) {
 
 #if MAYA_PLATFORM_WIN32
     // The notification-area companion bypasses config and the TUI entirely.
+    bool no_tray = false;
     for (int i = 1; i < argc; ++i) {
         if (std::strcmp(argv[i], "--tray") == 0) return tray::start();
-        if (std::strcmp(argv[i], "--tray-host") == 0) {
-            bool announce = false;
-            for (int j = 1; j < argc; ++j)
-                if (std::strcmp(argv[j], "--announce") == 0) announce = true;
-            return tray::host(announce);
-        }
+        if (std::strcmp(argv[i], "--tray-host") == 0) return tray::host();
+        if (std::strcmp(argv[i], "--no-tray") == 0) no_tray = true;
     }
 #endif
     // --no-config bypasses the persisted file (fresh defaults + flags only).
@@ -491,6 +488,14 @@ int main(int argc, char** raw_argv) {
             if (sn.zone == "cpu") std::printf("  %-24s %.1f C\n", sn.label.c_str(), sn.temp_c);
         return 0;
     }
+
+#if MAYA_PLATFORM_WIN32
+    // On Windows rb lives in the notification area: opening it also leaves
+    // the tray companion running (if it isn't already), so closing the TUI
+    // keeps rb one click away. Only on the interactive path — the one-shot
+    // modes above (--doctor, --bench, ...) return before reaching here.
+    if (!no_tray) tray::ensure_running();
+#endif
 
     return maya::run<rockbottom::App>({
         .title = "rockbottom",

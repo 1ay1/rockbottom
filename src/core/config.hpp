@@ -209,9 +209,10 @@ struct Config {
                 "  --doctor          report every collector's status (and why one is\n"
                 "                    empty), then exit — include this in bug reports\n"
 #if MAYA_PLATFORM_WIN32
-                "  --tray            keep rb in the notification area: a live CPU/RAM\n"
-                "                    icon, an alert when the machine is in trouble,\n"
-                "                    click to open (right-click: Start with Windows)\n"
+                "  --tray            start only the notification-area icon (rb also\n"
+                "                    starts it whenever it opens): live CPU/RAM, click\n"
+                "                    to open rb, right-click for processes and options\n"
+                "  --no-tray         open rb without starting the tray icon\n"
 #endif
                 "  -h, --help        show this help and exit\n"
                 "  -v, --version     show version and exit\n\n"
@@ -232,6 +233,7 @@ struct Config {
             if (a == "--bench") { continue; }        // handled before boot in main
             if (a == "--selfcheck") { continue; }    // handled before boot in main
             if (a == "--doctor") { continue; }       // handled before boot in main
+            if (a == "--no-tray") { continue; }      // handled before boot in main (Windows)
             if (auto s = val("--sort=")) {
                 if (auto k = parse_sort(*s)) c.sort = *k;
                 else { exit_msg = "unknown sort key: " + *s + "\n" + usage(); return false; }
