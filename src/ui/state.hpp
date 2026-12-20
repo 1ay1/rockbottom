@@ -40,6 +40,17 @@ struct SignalDef {
 // The catalog the picker renders. Kept deliberately curated (not every signal
 // in <csignal>) so the menu stays a glanceable page, not a syscall reference.
 inline const std::vector<SignalDef>& signal_catalog() {
+#if MAYA_PLATFORM_WIN32
+    // Windows has no signals; these are the ones its signal_process() can
+    // carry out honestly (see platform/windows/control.cpp). Offering SIGHUP
+    // or SIGUSR1 here would only lead to a refusal after the confirm.
+    static const std::vector<SignalDef> kSignals = {
+        {SIGTERM, "SIGTERM", "close its windows"},
+        {SIGKILL, "SIGKILL", "terminate (force)"},
+        {SIGSTOP, "SIGSTOP", "suspend"},
+        {SIGCONT, "SIGCONT", "resume"},
+    };
+#else
     static const std::vector<SignalDef> kSignals = {
         {SIGTERM, "SIGTERM", "graceful stop"},
         {SIGKILL, "SIGKILL", "force kill"},
@@ -54,6 +65,7 @@ inline const std::vector<SignalDef>& signal_catalog() {
         {SIGWINCH,"SIGWINCH","window resize"},
         {SIGTSTP, "SIGTSTP", "stop (^Z)"},
     };
+#endif
     return kSignals;
 }
 

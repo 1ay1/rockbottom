@@ -13,9 +13,12 @@
 
 #include "metrics.hpp"
 #include "gpu_metrics.hpp"
+#include "signals.hpp"
 #include "throttle.hpp"
 #include "platform/common/sys_util.hpp"
+#if !MAYA_PLATFORM_WIN32
 #include "platform/common/pid_fds.hpp"
+#endif
 
 #include <chrono>
 #include <atomic>
@@ -42,6 +45,14 @@ enum class SortKey { Cpu, Mem, Io, Pid, Name, Port };
 // Set a process's nice value (scheduling priority, -20..19). Returns empty on
 // success, error text on failure (permission to LOWER nice needs privilege).
 [[nodiscard]] std::string renice_process(int pid, int nice);
+
+// This process's own pid (the UI excludes itself from mass-kill plans).
+[[nodiscard]] int self_pid();
+
+// Make the process's std streams speak UTF-8 before anything is printed
+// (--help, --selfcheck, --doctor). A no-op on POSIX; on Windows it switches
+// the console output code page so "—" doesn't print as mojibake.
+void init_console_io();
 
 class Sampler {
 public:
@@ -223,7 +234,9 @@ private:
     std::optional<gpu_metrics::ApuMetrics> apu_prev_;   // for residency deltas
     std::uint8_t                          apu_causes_ = 0;
     std::chrono::steady_clock::time_point apu_at_{};
+#if !MAYA_PLATFORM_WIN32
     sys::FdList                           freq_fds_;   // per-core cur_freq, kept open
+#endif
 
     // ── Cross-tick delta state ──
     CpuTimes                              prev_total_{};
@@ -308,7 +321,17 @@ private:
     std::unordered_map<int, std::pair<std::uint64_t, std::string>> cmd_cache_;  // pid -> (starttime, argv); starttime guards pid reuse
     std::unordered_map<int, std::pair<std::uint64_t, unsigned>> puid_cache_;  // pid -> (starttime, uid); skips per-tick stat()
     std::unordered_map<unsigned, std::string> uid_cache_;  // uid -> user name (getpwuid is slow)
+#if !MAYA_PLATFORM_WIN32
     procfs::PidFds                        pid_fds_;   // /proc/N/{stat,io} kept open across ticks
+#else
+    // Everything the Windows backend keeps across ticks that has no POSIX
+    // counterpart above (open disk handles, the PDH query for GPU engines,
+    // SID->name resolution, …). Opaque here so this header never includes
+    // <windows.h>; defined in platform/windows/win_state.hpp and created in
+    // read_static(), i.e. before any sampling thread exists.
+    struct WinState;
+    std::unique_ptr<WinState, void (*)(WinState*)> win_{nullptr, nullptr};
+#endif
 
     std::chrono::steady_clock::time_point last_time_{};
     bool                                  first_ = true;
@@ -341,7 +364,9 @@ private:
     std::chrono::steady_clock::time_point throttle_at_{};
     CpuThrottle                           throttle_cache_;
     throttle::Plan                        throttle_plan_;
+#if !MAYA_PLATFORM_WIN32
     sys::FdList                           throttle_fds_;
+#endif
     std::vector<std::uint64_t>            throttle_prev_, throttle_now_;
     throttle::Window                      throttle_window_;
     bool                                  throttle_probed_ = false;

@@ -6,13 +6,14 @@ name: release
 # carries its own build artifacts grows without bound and invites the "is the
 # checked-in binary current?" question on every clone.
 #
-# Supported platforms: Linux (x86_64 + arm64) and Apple Silicon macOS. There is
-# deliberately no Windows build, and no Intel macOS build (the macos-13 runner
+# Supported platforms: Linux (x86_64 + arm64), Apple Silicon macOS and Windows
+# x64 (MSVC, static CRT). There is no Intel macOS build (the macos-13 runner
 # image is retired). maya is a submodule and carries jaal → recursive checkout;
 # macOS builds with Homebrew GCC 16 (jaal needs P1061, GCC 16+).
 #
-# Asset names embed platform + arch so all three coexist:
-#   rb-linux-x86_64  rb-linux-arm64  rb-macos-arm64
+# Asset names embed platform + arch so they all coexist:
+#   rb-linux-x86_64  rb-linux-arm64  rb-macos-arm64  rb-windows-x86_64.exe
+# plus the two bootstrappers: install.sh (POSIX) and install.ps1 (Windows).
 
 on:
   push:
@@ -267,9 +268,92 @@ jobs:
             install.sh.release
           if-no-files-found: error
 
+  # Windows x64, built with MSVC — the release toolchain on Windows. Its own
+  # job because every gate above is ELF/Mach-O and bash specific.
+  windows:
+    name: build rb-windows-x86_64.exe
+    runs-on: windows-2025
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          submodules: recursive
+
+      - name: Setup MSVC
+        uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+
+      # RB_STANDALONE=ON = static CRT (/MT): no VC++ redistributable needed.
+      # CMake's post-build assert_standalone already fails this step if
+      # rb.exe imports a runtime DLL or anything not in System32.
+      - name: Build (Release)
+        shell: pwsh
+        run: |
+          cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_COMPILER=cl -DRB_STANDALONE=ON
+          cmake --build build -j
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          .\build\rb.exe --version
+          .\build\rb.exe --selfcheck
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          Copy-Item build\rb.exe rb-windows-x86_64.exe
+
+      - name: Tag must match the binary version
+        if: startsWith(github.ref, 'refs/tags/')
+        shell: pwsh
+        run: |
+          $tag = $env:GITHUB_REF_NAME -replace '^v', ''
+          $built = ((.\rb-windows-x86_64.exe --version) -split ' ')[1]
+          "tag=$tag built=$built"
+          if ($tag -ne $built) {
+            Write-Error "tag $env:GITHUB_REF_NAME != binary version $built"; exit 1
+          }
+
+      - name: Binary must be standalone
+        shell: pwsh
+        run: |
+          $deps = (dumpbin /nologo /dependents rb-windows-x86_64.exe) -match '\.dll\s*$' |
+                  ForEach-Object { $_.Trim().ToLower() }
+          $deps
+          $bad = $deps | Where-Object {
+            $_ -match '^(vcruntime|msvcp|ucrtbase|api-ms-win-crt-|concrt|libstdc|libgcc|libwinpthread|libc\+\+)' -or
+            (-not ($_ -like 'api-ms-win-*') -and -not (Test-Path "$env:SystemRoot\System32\$_"))
+          }
+          if ($bad) { Write-Error "rb-windows-x86_64.exe imports non-system DLLs: $($bad -join ', ')"; exit 1 }
+          $hdr = dumpbin /nologo /headers rb-windows-x86_64.exe
+          if (-not ($hdr -match 'machine \(x64\)')) { Write-Error 'not an x64 image'; exit 1 }
+          "ok: rb-windows-x86_64.exe is standalone"
+
+      # The installer is parsed (not run against a release that doesn't
+      # exist yet) so a syntax error can never ship.
+      - name: Installer must parse
+        shell: pwsh
+        run: |
+          $errs = $null
+          [void][System.Management.Automation.Language.Parser]::ParseFile(
+            (Resolve-Path install.ps1), [ref]$null, [ref]$errs)
+          if ($errs) { $errs; exit 1 }
+          # Windows PowerShell 5.1 (what `irm | iex` runs in on a stock box)
+          # reads a BOM-less script as ANSI, so any non-ASCII byte corrupts it.
+          # pwsh 7 above would not notice; check the bytes directly.
+          $bytes = [IO.File]::ReadAllBytes((Resolve-Path install.ps1))
+          if ($bytes | Where-Object { $_ -gt 127 }) { Write-Error 'install.ps1 must be pure ASCII'; exit 1 }
+          powershell -NoProfile -Command "`$e=`$null; [void][System.Management.Automation.Language.Parser]::ParseFile('$((Resolve-Path install.ps1).Path)',[ref]`$null,[ref]`$e); if (`$e) { `$e; exit 1 }"
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          Copy-Item install.ps1 install.ps1.release
+
+      - name: Upload build artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: rb-windows-x86_64.exe
+          path: |
+            rb-windows-x86_64.exe
+            install.ps1.release
+          if-no-files-found: error
+
   publish:
     name: publish release
-    needs: build
+    needs: [build, windows]
     # Only assemble + publish on an actual version TAG. A workflow_dispatch
     # from a branch (master) still runs `build` — useful as a dry-run of the
     # standalone-binary gate — but has no tag to release, and its branch ref
@@ -335,8 +419,9 @@ jobs:
         run: |
           cd staged
           mv install.sh.release install.sh
+          mv install.ps1.release install.ps1
           chmod +x rb-* install.sh
-          sha256sum rb-* *-full-source.tar.gz | tee SHA256SUMS
+          sha256sum rb-* install.ps1 *-full-source.tar.gz | tee SHA256SUMS
 
       - name: Publish GitHub Release
         if: startsWith(github.ref, 'refs/tags/')
@@ -346,6 +431,7 @@ jobs:
           files: |
             staged/rb-*
             staged/install.sh
+            staged/install.ps1
             staged/*-full-source.tar.gz
             staged/SHA256SUMS
           # Release workflows are routinely re-run for the same tag. Make the
@@ -369,7 +455,9 @@ jobs:
             rb-linux-x86_64
             rb-linux-arm64
             rb-macos-arm64
+            rb-windows-x86_64.exe
             install.sh
+            install.ps1
             "rockbottom-${version}-full-source.tar.gz"
             SHA256SUMS
           )
@@ -389,7 +477,7 @@ jobs:
           # Remove retired architecture binaries from an older run. Leaving one
           # attached would make it look supported even though this workflow did
           # not build or checksum it.
-          expected_rb=(rb-linux-arm64 rb-linux-x86_64 rb-macos-arm64)
+          expected_rb=(rb-linux-arm64 rb-linux-x86_64 rb-macos-arm64 rb-windows-x86_64.exe)
           mapfile -t expected_rb < <(printf '%s\n' "${expected_rb[@]}" | sort)
           mapfile -t actual_rb < <(
             gh api "repos/$GITHUB_REPOSITORY/releases/tags/$tag" \

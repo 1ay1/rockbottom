@@ -27,13 +27,17 @@
 #include "../src/core/platform/linux/armid.hpp"
 #include "../src/core/platform/linux/topology.hpp"
 #include "../src/core/throttle.hpp"
+#if !MAYA_PLATFORM_WIN32
 #include "../src/core/platform/common/pid_fds.hpp"
+#endif
 #ifdef __linux__
 #include "../src/core/platform/linux/smi_stream.hpp"
 #endif
 #include <thread>
 #include <csignal>
+#if !MAYA_PLATFORM_WIN32
 #include <sys/wait.h>
+#endif
 #include "../src/core/platform/common/sys_util.hpp"
 #include "../src/ui/widgets/cpu_panel.hpp"
 #include "../src/ui/widgets/theme_menu.hpp"
@@ -1186,7 +1190,9 @@ void test_throttle() {
     check(ct.capped(), "a half-speed cap is capped");
 
     // FdList: pread at offset 0 re-reads the file, and the fd budget falls
-    // back to open-per-read instead of failing.
+    // back to open-per-read instead of failing. (POSIX: FdList is the sysfs
+    // reader; Windows has no sysfs and no FdList.)
+#if !MAYA_PLATFORM_WIN32
     char tmpl[] = "/tmp/rb_fdlist_XXXXXX";
     const int tfd = ::mkstemp(tmpl);
     auto put = [&](const char* s) {
@@ -1207,6 +1213,7 @@ void test_throttle() {
     check(fl.read(2, buf) < 0 && buf[0] == '\0', "fdlist missing file reads as empty");
     ::close(tfd);
     ::unlink(tmpl);
+#endif
 
 #ifdef __linux__
     // The rest needs /proc and pipe2, so Linux only.
@@ -1772,7 +1779,19 @@ int main() {
                   std::to_string(n) + " entries)");
             // The curated list must stay a glanceable page, not a syscall
             // reference: it is sized to fit the card without scrolling.
+#if MAYA_PLATFORM_WIN32
+            // Windows lists only what its signal_process() can carry out
+            // (close / terminate / suspend / resume) — offering a signal
+            // that is refused after the confirm would be a UI lie.
+            bool all_actionable = true;
+            for (const auto& sd : signal_catalog())
+                if (sd.num != SIGTERM && sd.num != SIGKILL && sd.num != SIGSTOP && sd.num != SIGCONT)
+                    all_actionable = false;
+            check(n == 4 && all_actionable,
+                  "the Windows signal catalog is exactly the actionable set");
+#else
             check(n >= 8, "the signal catalog still covers the common signals");
+#endif
             // SIGKILL must never be first — the cursor opens on index 0, so a
             // catalog that led with KILL would put "force kill" one Enter away.
             check(signal_catalog()[0].num != SIGKILL,

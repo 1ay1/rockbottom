@@ -16,7 +16,11 @@ void expect(bool ok, const char* what) {
 }
 
 int main(int argc, char** argv) {
+#if MAYA_PLATFORM_WIN32
+    const std::string root = argc > 1 ? argv[1] : "C:\\Windows\\System32\\drivers";
+#else
     const std::string root = argc > 1 ? argv[1] : "/tmp";
+#endif
     std::atomic<bool> cancel{false};
     // Captured by the full walk below and used to size the cap test, so that
     // test states a property of the CODE rather than an assumption about how
@@ -94,11 +98,12 @@ int main(int argc, char** argv) {
         expect(ms < 200, "cancellation returns promptly");
     }
 
-    // 5. Non-directory / missing paths must be harmless.
+    // 5. Non-directory / missing paths must be harmless. The running test
+    //    binary itself is a regular file that exists on every OS.
     {
         Result a = scan_tree("/definitely/not/here", std::chrono::steady_clock::now() +
                              std::chrono::seconds(5), 1ull << 40, cancel);
-        Result b = scan_tree("/etc/hostname", std::chrono::steady_clock::now() +
+        Result b = scan_tree(argv[0], std::chrono::steady_clock::now() +
                              std::chrono::seconds(5), 1ull << 40, cancel);
         std::printf("bad paths   : missing=%llu file-as-root=%llu  %s\n",
                     (unsigned long long)a.bytes, (unsigned long long)b.bytes,
@@ -109,9 +114,16 @@ int main(int argc, char** argv) {
     // 6. scannable_home policy.
     {
         struct { const char* p; bool want; } cases[] = {
+#if MAYA_PLATFORM_WIN32
+            {"C:\\Users\\ayush", true}, {"d:/users/bob", true},
+            {"C:\\Users\\", false}, {"C:\\", false}, {"", false},
+            {"C:\\Windows\\ServiceProfiles\\LocalService", false},
+            {"C:\\Windows\\system32\\config\\systemprofile", false},
+#else
             {"/home/ayush", true}, {"/root", true}, {"/Users/bob", true},
             {"/", false}, {"", false}, {"/nonexistent", false},
             {"/var/empty", false}, {"/usr/share/empty", false},
+#endif
         };
         bool ok = true;
         for (auto& c : cases)

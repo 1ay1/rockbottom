@@ -53,7 +53,16 @@ project(rockbottom VERSION 0.7.1 LANGUAGES CXX)
 # it, so there is no configure-time guard here.
 
 # rockbottom targets the same modern standard maya uses.
-set(CMAKE_CXX_STANDARD 26)
+#
+# MSVC: CMake has no cxx_std_26 for cl yet, so ask for 23 here; maya's
+# INTERFACE options add /std:c++latest (plus /utf-8 and the conforming
+# preprocessor) to every target that links it, which is what actually makes
+# rb's TUs C++26 under cl — the same arrangement maya's own MSVC CI uses.
+if(MSVC)
+    set(CMAKE_CXX_STANDARD 23)
+else()
+    set(CMAKE_CXX_STANDARD 26)
+endif()
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
@@ -127,6 +136,25 @@ if(RB_STANDALONE)
                    "(-march baseline) so `rb` runs on older CPUs")
 endif()
 
+# WINDOWS/MSVC STANDALONE = the STATIC C runtime (/MT). The default /MD makes
+# rb.exe import vcruntime140.dll + the UCRT api-sets, i.e. "install the VC++
+# redistributable first" — the Windows spelling of the libstdc++ build-host
+# leak described below. This must be set BEFORE maya is added: every object
+# in one link has to agree on the runtime (LNK2038 otherwise), and maya's
+# library is compiled in this same build.
+if(MSVC AND RB_STANDALONE)
+    set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+endif()
+
+# Windows 10 is the API floor for the whole build (rb's GetIfTable2 /
+# ProcessCommandLineInformation / WDDM 2 GPU counters, and the runtime's
+# ConPTY). The Windows SDK already defaults to the newest version; MinGW's
+# headers default lower and would hide those declarations. Directory-scoped
+# and before maya, so every target compiles against the same floor.
+if(CMAKE_SYSTEM_NAME STREQUAL "Windows")
+    add_compile_definitions(_WIN32_WINNT=0x0A00 WINVER=0x0A00 NTDDI_VERSION=0x0A000006)
+endif()
+
 if(NOT EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/third_party/maya/CMakeLists.txt")
     message(FATAL_ERROR
         "maya submodule missing — run: git submodule update --init --recursive")
@@ -161,12 +189,39 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux" OR CMAKE_SYSTEM_NAME STREQUAL "Android")
 elseif(CMAKE_SYSTEM_NAME STREQUAL "Darwin")
     set(RB_PLATFORM_DIR src/core/platform/darwin)
     file(GLOB RB_PLATFORM_SRC CONFIGURE_DEPENDS ${RB_PLATFORM_DIR}/*.cpp)
+elseif(CMAKE_SYSTEM_NAME STREQUAL "Windows")
+    set(RB_PLATFORM_DIR src/core/platform/windows)
+    file(GLOB RB_PLATFORM_SRC CONFIGURE_DEPENDS ${RB_PLATFORM_DIR}/*.cpp)
 else()
     message(FATAL_ERROR
         "rockbottom has no platform backend for '${CMAKE_SYSTEM_NAME}'. "
-        "Supported: Linux, Android (Termux), Darwin (macOS).")
+        "Supported: Linux, Android (Termux), Darwin (macOS), Windows.")
 endif()
 message(STATUS "rockbottom platform backend: ${CMAKE_SYSTEM_NAME} (${RB_PLATFORM_DIR})")
+
+# What the chosen backend needs from the OS, carried by one INTERFACE target
+# so the app, the core tests and the bench link exactly the same set.
+add_library(rb_platform INTERFACE)
+if(CMAKE_SYSTEM_NAME STREQUAL "Darwin")
+    # host/vm statistics, battery state (IOKit power sources), GPU telemetry.
+    target_link_libraries(rb_platform INTERFACE
+        "-framework CoreFoundation"
+        "-framework IOKit")
+elseif(CMAKE_SYSTEM_NAME STREQUAL "Windows")
+    # Every one of these is a system DLL present on every Windows 10+ SKU
+    # (Server Core included). wlanapi is deliberately absent: it isn't on
+    # Server Core, and a missing static import fails before main().
+    target_link_libraries(rb_platform INTERFACE
+        advapi32    # registry, SIDs, process tokens
+        iphlpapi    # GetIfTable2, GetExtended{Tcp,Udp}Table
+        netapi32    # NetUserEnum
+        wtsapi32    # sessions, per-process owner SIDs
+        pdh         # GPU engine / memory performance counters
+        dxgi        # GPU adapter identity
+        psapi       # GetPerformanceInfo (forwards to kernel32 on Win7+)
+        user32      # EnumWindows / WM_CLOSE for SIGTERM
+        ws2_32)     # inet_ntop
+endif()
 
 # ── warnings ────────────────────────────────────────────────────────────────
 # A tool whose entire job is parsing text it did not write (/proc, sysfs,
@@ -203,6 +258,17 @@ if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
     if(RB_WERROR)
         target_compile_options(rb_warnings INTERFACE -Werror)
     endif()
+elseif(MSVC)
+    # cl (and clang-cl). /W4 is cl's -Wall -Wextra. The disabled ones are
+    # the conversion family cl reports on every uint64->double / size_t->int
+    # in delta arithmetic that the GCC/Clang legs already police with
+    # explicit casts, plus C4100 (unused parameter), which cl also raises for
+    # the deliberately-ignored arguments of no-op platform collectors.
+    target_compile_options(rb_warnings INTERFACE
+        /W4 /wd4100 /wd4244 /wd4267 /wd4389)
+    if(RB_WERROR)
+        target_compile_options(rb_warnings INTERFACE /WX)
+    endif()
 endif()
 
 add_executable(rockbottom
@@ -214,7 +280,7 @@ add_executable(rockbottom
 # maya::app, not maya: `maya` is the view layer + renderer, `maya::app` adds
 # the runtime and is what <maya/host/run.hpp> needs to link. The tests below
 # that only build Elements still link plain `maya`.
-target_link_libraries(rockbottom PRIVATE maya::app rb_warnings)
+target_link_libraries(rockbottom PRIVATE maya::app rb_warnings rb_platform)
 target_include_directories(rockbottom PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
 
 # rockbottom uses zero C++ modules (no `import`, no module units), but CMake >=
@@ -226,14 +292,6 @@ target_include_directories(rockbottom PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
 # build break for a project with no modules at all. Turn scanning off; it is
 # pure overhead here and the source of the failure. Same for the other targets.
 set_target_properties(rockbottom PROPERTIES CXX_SCAN_FOR_MODULES OFF)
-
-# macOS backend needs the system frameworks that expose host/vm statistics,
-# battery state (IOKit power sources), and GPU telemetry (IOAccelerator).
-if(CMAKE_SYSTEM_NAME STREQUAL "Darwin")
-    target_link_libraries(rockbottom PRIVATE
-        "-framework CoreFoundation"
-        "-framework IOKit")
-endif()
 
 # The binary is `rb` — short, one hand, the way you'll actually type it.
 set_target_properties(rockbottom PROPERTIES OUTPUT_NAME rb)
@@ -303,7 +361,17 @@ set_target_properties(rockbottom PROPERTIES OUTPUT_NAME rb)
 # macOS stays GCC-only, and that is a measured constraint rather than inertia:
 # Apple Clang's libc++ has no std::move_only_function, which maya requires, so
 # a Clang build there does not compile — see the warning earlier in this file.
-if(RB_STANDALONE AND (CMAKE_CXX_COMPILER_ID STREQUAL "GNU"
+#
+# WINDOWS: MSVC gets the static CRT from CMAKE_MSVC_RUNTIME_LIBRARY (set
+# above, before maya, because it must apply to every object in the link) and
+# the system DLLs stay dynamic — they are the OS. A MinGW toolchain (used for
+# local cross-checks, not releases) links its C++ runtime and winpthreads
+# statically with -static, or rb.exe would need libc++.dll / libstdc++-6.dll.
+if(RB_STANDALONE AND CMAKE_SYSTEM_NAME STREQUAL "Windows")
+    if(NOT MSVC)
+        target_link_options(rockbottom PRIVATE -static)
+    endif()
+elseif(RB_STANDALONE AND (CMAKE_CXX_COMPILER_ID STREQUAL "GNU"
                       OR (CMAKE_SYSTEM_NAME STREQUAL "Linux"
                           AND CMAKE_CXX_COMPILER_ID MATCHES "Clang")))
     if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
@@ -361,7 +429,10 @@ endif()
 # Stripping drops it to ~2MB, cutting page-in / load latency at launch — the
 # thing a system monitor is judged on. Single-config generators (Make/Ninja)
 # read CMAKE_BUILD_TYPE; multi-config (Xcode/VS) use the per-config genexp.
-if(CMAKE_BUILD_TYPE STREQUAL "Release" OR CMAKE_BUILD_TYPE STREQUAL "MinSizeRel")
+# MSVC never embeds debug info in a Release .exe (it goes to a .pdb, and only
+# with /DEBUG), so there is nothing to strip there.
+if(NOT MSVC AND CMAKE_STRIP AND
+   (CMAKE_BUILD_TYPE STREQUAL "Release" OR CMAKE_BUILD_TYPE STREQUAL "MinSizeRel"))
     set_target_properties(rockbottom PROPERTIES LINK_FLAGS_RELEASE "-s")
     # Also strip via a post-build step so an already-linked binary gets trimmed
     # even when the linker flag is a no-op on this toolchain.
@@ -398,6 +469,23 @@ if(RB_STANDALONE)
                     -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/assert_standalone.cmake"
             COMMENT "Verifying rb links only OS libraries (standalone)"
             VERBATIM)
+    elseif(CMAKE_SYSTEM_NAME STREQUAL "Windows")
+        # The import table is read with the toolchain's own dumper: MSVC's
+        # link.exe /dump (dumpbin, without needing dumpbin on PATH), or the
+        # MinGW toolchain's objdump.
+        if(MSVC)
+            set(_rb_dump "${CMAKE_LINKER}")
+        else()
+            set(_rb_dump "${CMAKE_OBJDUMP}")
+        endif()
+        add_custom_command(TARGET rockbottom POST_BUILD
+            COMMAND "${CMAKE_COMMAND}"
+                    "-DRB_BIN=$<TARGET_FILE:rockbottom>"
+                    -DRB_OS=Windows
+                    "-DRB_DUMP=${_rb_dump}"
+                    -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/assert_standalone.cmake"
+            COMMENT "Verifying rb.exe imports only Windows system DLLs (standalone)"
+            VERBATIM)
     endif()
 endif()
 
@@ -416,11 +504,12 @@ target_link_libraries(rb_tests PRIVATE maya rb_warnings)
 target_include_directories(rb_tests PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
 set_target_properties(rb_tests PROPERTIES CXX_SCAN_FOR_MODULES OFF)
 
-# The budgeted home-directory scanner. Header-only and pure POSIX, so it needs
-# no platform sources — it just walks a real tree and asserts that every budget
-# (deadline, file cap, cancellation) actually bounds it.
+# The budgeted home-directory scanner. Header-only, so it needs no platform
+# sources — it just walks a real tree and asserts that every budget (deadline,
+# file cap, cancellation) actually bounds it. Links maya only for its platform
+# detection header (and, under MSVC, the language flags that come with it).
 add_executable(rb_scan_tests EXCLUDE_FROM_ALL tests/home_scan_test.cpp)
-target_link_libraries(rb_scan_tests PRIVATE rb_warnings)
+target_link_libraries(rb_scan_tests PRIVATE maya rb_warnings)
 set_target_properties(rb_scan_tests PROPERTIES CXX_SCAN_FOR_MODULES OFF)
 # cxx_std_26 fallbacks removed: see the hard-floor block at the top of this
 # file. Every target here gets C++26 from CMAKE_CXX_STANDARD (or the
@@ -438,13 +527,9 @@ add_executable(rb_core_tests EXCLUDE_FROM_ALL
     src/core/verdict.cpp
     ${RB_PLATFORM_SRC}
 )
-target_link_libraries(rb_core_tests PRIVATE maya rb_warnings)
+target_link_libraries(rb_core_tests PRIVATE maya rb_warnings rb_platform)
 target_include_directories(rb_core_tests PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
 set_target_properties(rb_core_tests PROPERTIES CXX_SCAN_FOR_MODULES OFF)
-if(APPLE)
-    target_link_libraries(rb_core_tests PRIVATE
-        "-framework CoreFoundation" "-framework IOKit")
-endif()
 
 if(BUILD_TESTING)
     # Build the test binary as part of the default `all` target when testing is
@@ -463,9 +548,14 @@ if(BUILD_TESTING)
         LABELS "unit;logic"
         TIMEOUT 120)
 
-    # Scans /etc (small, present everywhere, and readable unprivileged).
+    # Scans /etc (small, present everywhere, and readable unprivileged); on
+    # Windows the test's own default, %SystemRoot%\System32\drivers.
     set_target_properties(rb_scan_tests PROPERTIES EXCLUDE_FROM_ALL OFF)
-    add_test(NAME rb_home_scan COMMAND rb_scan_tests /etc)
+    if(CMAKE_SYSTEM_NAME STREQUAL "Windows")
+        add_test(NAME rb_home_scan COMMAND rb_scan_tests)
+    else()
+        add_test(NAME rb_home_scan COMMAND rb_scan_tests /etc)
+    endif()
     set_tests_properties(rb_home_scan PROPERTIES
         LABELS "unit;collectors"
         TIMEOUT 120)
@@ -501,11 +591,6 @@ add_executable(rb_render_bench EXCLUDE_FROM_ALL
 )
 # Links maya::app, not maya: the bench builds app.hpp's view(), which pulls in
 # maya's runtime for the Cmd/Sub rows.
-target_link_libraries(rb_render_bench PRIVATE maya::app rb_warnings)
+target_link_libraries(rb_render_bench PRIVATE maya::app rb_warnings rb_platform)
 target_include_directories(rb_render_bench PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
 set_target_properties(rb_render_bench PROPERTIES CXX_SCAN_FOR_MODULES OFF)
-if(CMAKE_SYSTEM_NAME STREQUAL "Darwin")
-    target_link_libraries(rb_render_bench PRIVATE
-        "-framework CoreFoundation"
-        "-framework IOKit")
-endif()

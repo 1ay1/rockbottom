@@ -2,7 +2,7 @@
 
 **A terminal system monitor that reads the numbers for you.** One sentence at
 the top says whether your computer is fine and, if it isn't, which process is to
-blame. Linux and macOS, one binary, MIT.
+blame. Linux, macOS and Windows, one binary, MIT.
 
 <p>
   <a href="https://github.com/1ay1/rockbottom/actions/workflows/ci.yml"><img src="https://github.com/1ay1/rockbottom/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
@@ -29,7 +29,20 @@ The installer downloads the release for your machine, checks its SHA-256, puts
 `rb` in `~/.local/bin` and adds that directory to the startup files for Bash,
 zsh, fish and login `sh`. Open a new terminal and run `rb`.
 
-Prebuilt binaries: Linux x86_64 and arm64, and macOS on Apple Silicon. The Linux
+On **Windows** (10 or newer), in PowerShell:
+
+```powershell
+irm https://github.com/1ay1/rockbottom/releases/latest/download/install.ps1 | iex
+rb
+```
+
+It verifies the SHA-256 the same way, installs `rb.exe` to
+`%LOCALAPPDATA%\Programs\rockbottom` and adds that directory to your user Path
+(no administrator rights needed).
+
+Prebuilt binaries: Linux x86_64 and arm64, macOS on Apple Silicon, and Windows
+x64 (built with MSVC against the static C runtime, so no VC++ redistributable is
+needed; it also runs under emulation on Windows on ARM). The Linux
 binary is fully static (musl): no shared libraries and no glibc version floor,
 so it runs on any Linux kernel of its architecture. On an Intel Mac,
 [build from source](#building). The
@@ -206,14 +219,30 @@ on a platform backend, one directory per OS under `src/core/platform/`.
   for disk throughput, GPU and battery, and `getifaddrs` for the network. PSI,
   the iowait split and per-core clocks have no macOS equivalent, so those fields
   are left out.
+- **Windows** uses `NtQuerySystemInformation` for per-core CPU time and the
+  whole process table in one call (CPU, memory, I/O, handles and thread states,
+  with no per-process access needed), `GlobalMemoryStatusEx` and the pagefile
+  list for memory, `IOCTL_DISK_PERFORMANCE` for per-drive throughput and
+  latency, `GetIfTable2` for the network, the extended TCP/UDP tables for ports,
+  the SAM and Remote Desktop Services for accounts and sessions, and DXGI plus
+  the WDDM GPU performance counters for the GPU. Windows keeps no load
+  average, so rb computes one the way Linux does (an exponential average of
+  runnable threads, over 1, 5 and 15 minutes) from the thread states it
+  already reads. Without administrator rights, the owners of service processes
+  come from the Service Control Manager. PSI, iowait, temperatures and per-core
+  clocks have no unprivileged Windows equivalent, so those fields are left out.
+  Windows has no signals: `SIGTERM` closes the
+  process's windows (it is refused, not escalated, for a windowless process),
+  `SIGKILL` terminates it, and `SIGSTOP`/`SIGCONT` suspend and resume; renice
+  sets the priority class.
 
-Windows isn't supported. There are no runtime dependencies, and rb sends nothing
-anywhere.
+There are no runtime dependencies, and rb sends nothing anywhere.
 
 **CPU clusters.** On Apple P/E cores, Intel hybrid Core/Atom and ARM
 big.LITTLE, each CPU is labelled with its cluster and the grid groups by
 cluster. It's probed once at start-up (sysfs `cpu_core` / `cpu_atom` and
-`cpu_capacity` on Linux, `hw.perflevel*` on macOS); a machine needs a ~15%
+`cpu_capacity` on Linux, `hw.perflevel*` on macOS, the per-core
+`EfficiencyClass` on Windows); a machine needs a ~15%
 capability spread before anything is called a cluster. `rb --topology` prints
 what was detected:
 
@@ -266,7 +295,7 @@ background thread.
 | Units | `src/core/units.hpp` | strong unit types, and the formatting (`4.2G`, `118M/s`) |
 | Data | `src/core/metrics.hpp` | the `Snapshot` value types and the `Verdict` |
 | Sampler | `src/core/sampler.*`, `verdict.cpp` | orchestration, deltas between ticks, the diagnosis |
-| Platform | `src/core/platform/<os>/` | `linux/` reads `/proc` and `/sys`; `darwin/` uses mach, sysctl, libproc, IOKit |
+| Platform | `src/core/platform/<os>/` | `linux/` reads `/proc` and `/sys`; `darwin/` uses mach, sysctl, libproc, IOKit; `windows/` uses NT, Win32, IP Helper, PDH, DXGI |
 | App | `src/ui/app.hpp` | `Model`, `Msg`, `update`, `view` |
 | Widgets | `src/ui/widgets/` | panels, meters, graphs and the detail panes |
 
@@ -292,6 +321,17 @@ cd rockbottom
 cmake -B build -DCMAKE_BUILD_TYPE=Release
 cmake --build build -j
 ./build/rb
+```
+
+**Windows** builds with MSVC (a current Visual Studio 2022 or newer, with the
+C++ workload). From a *Developer PowerShell for VS*:
+
+```powershell
+git clone --recurse-submodules https://github.com/1ay1/rockbottom
+cd rockbottom
+cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_COMPILER=cl
+cmake --build build -j
+.\build\rb.exe
 ```
 
 **macOS** (Apple Silicon or Intel) builds with Homebrew GCC:

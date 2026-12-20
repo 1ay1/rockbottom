@@ -11,13 +11,17 @@
 #include <cstdio>
 #include <cstdlib>
 #include <string>
+#if !MAYA_PLATFORM_WIN32
 #include <sys/resource.h>
 #include <unistd.h>
+#endif
 
 namespace rockbottom {
 
+#if !MAYA_PLATFORM_WIN32
 // signal_process is pure POSIX (kill(2)) — identical on Linux and macOS — so it
 // lives in the OS-agnostic orchestrator rather than a per-platform backend.
+// Windows has no kill(2); its version lives in platform/windows/control.cpp.
 std::string signal_process(int pid, int sig) {
     // Reject non-positive pids: kill(0,...) hits our OWN process group,
     // kill(-1,...) every process we may signal, kill(-pgid,...) a whole
@@ -49,6 +53,9 @@ std::string renice_process(int pid, int nice) {
     }
 }
 
+int self_pid() { return static_cast<int>(::getpid()); }
+void init_console_io() {}
+
 // read_static() and every sample_*() collector are defined per-platform under
 // platform/<os>/. sysconf() is POSIX, so the tick-rate / page-size probe is
 // safe to keep here in the OS-agnostic orchestrator; the constructor then hands
@@ -60,6 +67,11 @@ Sampler::Sampler() {
     if (page_size_ <= 0) page_size_ = 4096;
     read_static();
 }
+#else
+// Windows: no sysconf. The page size comes from GetSystemInfo inside the
+// backend's read_static(); clk_tck_ is unused there (CPU times are 100ns).
+Sampler::Sampler() { read_static(); }
+#endif
 
 // Stamp every logical core with the class + physical id discovered once at
 // read_static(), then recompute the cluster tallies from what was actually

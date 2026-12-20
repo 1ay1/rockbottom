@@ -388,13 +388,13 @@ inline std::vector<Element> net_body(const Snapshot& s, const Ctx& cx) {
             std::vector<Element> idr;
             idr.push_back((text("  ") | nowrap).build());
             auto field = [&](const char* label, const std::string& val,
-                             maya::LitColor c, bool bold) {
+                             maya::LitColor c, bool emph) {
                 const int cost = static_cast<int>(std::strlen(label)) +
                                  static_cast<int>(val.size()) + 3;
                 if (used + cost > avail) return;
                 idr.push_back((text(label) | nowrap | fgc(pal::faint)).build());
                 Element v = text(val) | nowrap | fgc(c);
-                idr.push_back((bold ? (std::move(v) | Bold) : std::move(v)).build());
+                idr.push_back((emph ? (std::move(v) | Bold) : std::move(v)).build());
                 idr.push_back((text("   ") | nowrap).build());
                 used += cost;
             };

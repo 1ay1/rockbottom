@@ -42,9 +42,21 @@
 #include <unordered_map>
 #include <vector>
 
+#include <maya/platform/detect.hpp>
+
+#if MAYA_PLATFORM_WIN32
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#else
 #include <dirent.h>
 #include <sys/stat.h>
 #include <unistd.h>
+#endif
 
 namespace rockbottom::homescan {
 
@@ -53,6 +65,101 @@ struct Result {
     std::uint64_t files = 0;
     bool complete = false;   // false = hit a budget; `bytes` is a lower bound
 };
+
+#if MAYA_PLATFORM_WIN32
+
+namespace detail {
+inline std::wstring widen(const std::string& s) {
+    if (s.empty()) return {};
+    const int n = ::MultiByteToWideChar(CP_UTF8, 0, s.data(), static_cast<int>(s.size()), nullptr, 0);
+    std::wstring w(static_cast<std::size_t>(n > 0 ? n : 0), L'\0');
+    if (n > 0) ::MultiByteToWideChar(CP_UTF8, 0, s.data(), static_cast<int>(s.size()), w.data(), n);
+    return w;
+}
+}  // namespace detail
+
+// The Windows walk keeps the same contract as the POSIX one below: budgeted by
+// deadline, file cap and cancel flag; never follows a link. Differences that
+// are the platform's, not choices:
+//
+//   * "Never follow a link" means never DESCEND into a reparse point
+//     (symlinks, junctions, mounted volumes). That also stands in for the
+//     st_dev check: a volume mounted into the home is a reparse point.
+//   * Bytes are the files' logical sizes. FindNextFile has no allocation
+//     size, and asking per file (GetCompressedFileSize) would multiply the
+//     cost of a walk that is already the most expensive thing rb does.
+//   * Hard links are not de-duplicated: that needs a handle per file to read
+//     its file index, the same per-file cost again. Hard links in a profile
+//     are rare; the figure is a slight upper bound where they exist.
+inline Result scan_tree(const std::string& root,
+                        std::chrono::steady_clock::time_point deadline,
+                        std::uint64_t file_cap,
+                        const std::atomic<bool>& cancel) {
+    Result r;
+    const std::wstring wroot = detail::widen(root);
+    const DWORD ra = ::GetFileAttributesW(wroot.c_str());
+    if (ra == INVALID_FILE_ATTRIBUTES || !(ra & FILE_ATTRIBUTE_DIRECTORY)) return r;
+
+    std::vector<std::wstring> stack{wroot};
+    std::uint64_t checked = 0;
+    while (!stack.empty()) {
+        if (cancel.load(std::memory_order_relaxed)) return r;
+        const std::wstring dir = std::move(stack.back());
+        stack.pop_back();
+
+        std::wstring pattern = dir;
+        if (!pattern.empty() && pattern.back() != L'\\' && pattern.back() != L'/') pattern += L'\\';
+        const std::size_t base_len = pattern.size();
+        pattern += L'*';
+
+        WIN32_FIND_DATAW fd;
+        HANDLE h = ::FindFirstFileExW(pattern.c_str(), FindExInfoBasic, &fd,
+                                      FindExSearchNameMatch, nullptr,
+                                      FIND_FIRST_EX_LARGE_FETCH);
+        if (h == INVALID_HANDLE_VALUE) continue;   // unreadable subtree: skip it
+        do {
+            const wchar_t* n = fd.cFileName;
+            if (n[0] == L'.' && (n[1] == L'\0' || (n[1] == L'.' && n[2] == L'\0'))) continue;
+            if (r.files >= file_cap) { ::FindClose(h); return r; }
+            if ((++checked & 511u) == 0) {
+                if (std::chrono::steady_clock::now() > deadline ||
+                    cancel.load(std::memory_order_relaxed)) {
+                    ::FindClose(h);
+                    return r;
+                }
+            }
+            const bool is_dir   = (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0;
+            const bool is_link  = (fd.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) != 0;
+            if (is_dir && !is_link) {
+                std::wstring sub = pattern.substr(0, base_len);
+                sub += n;
+                stack.push_back(std::move(sub));
+                continue;
+            }
+            if (is_dir) continue;   // a junction / mounted folder: not ours to count
+            r.bytes += (static_cast<std::uint64_t>(fd.nFileSizeHigh) << 32) | fd.nFileSizeLow;
+            ++r.files;
+        } while (::FindNextFileW(h, &fd));
+        ::FindClose(h);
+    }
+    r.complete = true;
+    return r;
+}
+
+// A profile directory: <drive>:\Users\<name>. Service profiles live under
+// %SystemRoot% (C:\Windows\ServiceProfiles, system32\config\systemprofile)
+// and are deliberately not matched.
+inline bool scannable_home(const std::string& home) {
+    if (home.size() < 10 || home[1] != ':') return false;
+    std::string rest = home.substr(2);
+    for (char& c : rest) {
+        if (c == '/') c = '\\';
+        else if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
+    }
+    return rest.rfind("\\users\\", 0) == 0 && rest.size() > 7;
+}
+
+#else
 
 inline Result scan_tree(const std::string& root,
                         std::chrono::steady_clock::time_point deadline,
@@ -145,5 +252,7 @@ inline bool scannable_home(const std::string& home) {
     if (home == "/root") return true;
     return home.rfind("/home/", 0) == 0 || home.rfind("/Users/", 0) == 0;
 }
+
+#endif  // MAYA_PLATFORM_WIN32
 
 }  // namespace rockbottom::homescan

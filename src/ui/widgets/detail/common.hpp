@@ -247,9 +247,9 @@ inline Element section(std::string title, maya::LitColor ac, std::string chip = 
 
             if (with_chip) {
                 off = content.size();
-                std::string sep = " · ";
-                content += sep;
-                runs.push_back({off, sep.size(), Style{}.with_fg(rule)});
+                std::string dot_sep = " · ";
+                content += dot_sep;
+                runs.push_back({off, dot_sep.size(), Style{}.with_fg(rule)});
                 off = content.size();
                 content += ch;
                 runs.push_back({off, ch.size(), Style{}.with_fg(mix(ac, pal::text, 0.35))});

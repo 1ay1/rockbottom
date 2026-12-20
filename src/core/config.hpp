@@ -17,14 +17,27 @@
                               // from src/core/version.hpp.in by CMake.
 
 #include <cstdlib>
+#include <filesystem>
 #include <fstream>
 #include <optional>
 #include <sstream>
 #include <string>
+#include <string_view>
+#include <system_error>
 #include <vector>
-#include <sys/stat.h>
+
+#include <maya/platform/detect.hpp>
 
 namespace rockbottom {
+
+// A UTF-8 path string as a filesystem path. On Windows a narrow std::string
+// handed to fstream is read in the ANSI code page, so a profile like
+// C:\Users\Zoë would silently miss its own config; going through char8_t
+// keeps it UTF-8 end to end. A no-op conversion on POSIX.
+inline std::filesystem::path fs_path(const std::string& utf8) {
+    return std::filesystem::path(std::u8string_view(
+        reinterpret_cast<const char8_t*>(utf8.data()), utf8.size()));
+}
 
 struct Config {
     SortKey     sort = SortKey::Cpu;
@@ -64,7 +77,22 @@ struct Config {
     }
 
     // ── file path ──
+    // POSIX: $XDG_CONFIG_HOME/rockbottom, else ~/.config/rockbottom.
+    // Windows: %APPDATA%\rockbottom — the roaming per-user config root, which
+    // is what maya's own config_dir() resolves to there.
     static std::string dir_path() {
+#if MAYA_PLATFORM_WIN32
+        std::filesystem::path base;
+        if (const wchar_t* ad = ::_wgetenv(L"APPDATA"); ad && *ad)
+            base = ad;
+        else if (const wchar_t* up = ::_wgetenv(L"USERPROFILE"); up && *up)
+            base = std::filesystem::path(up) / "AppData" / "Roaming";
+        else
+            base = ".";
+        // Hand back UTF-8, the encoding every other string in rb carries.
+        const std::u8string u8 = (base / "rockbottom").u8string();
+        return std::string(u8.begin(), u8.end());
+#else
         const char* xdg = std::getenv("XDG_CONFIG_HOME");
         std::string base;
         if (xdg && *xdg) base = xdg;
@@ -73,13 +101,20 @@ struct Config {
             base = std::string(home ? home : ".") + "/.config";
         }
         return base + "/rockbottom";
+#endif
     }
-    static std::string file_path() { return dir_path() + "/config"; }
+    static std::string file_path() {
+#if MAYA_PLATFORM_WIN32
+        return dir_path() + "\\config";
+#else
+        return dir_path() + "/config";
+#endif
+    }
 
     // ── load: defaults, then overlay the file if present ──
     static Config load() {
         Config c;
-        std::ifstream f(file_path());
+        std::ifstream f(fs_path(file_path()));
         if (!f) return c;
         std::string line;
         while (std::getline(f, line)) {
@@ -127,14 +162,11 @@ struct Config {
     // ── save: best-effort, never throws; creates the dir (recursively — on a
     //    fresh account even ~/.config may not exist yet) ──
     void save() const {
-        const std::string dir = dir_path();
-        // mkdir -p: create each path component. Errors are ignored (EEXIST is
-        // the common case); the ofstream open below is the real success test.
-        for (std::size_t i = 1; i <= dir.size(); ++i) {
-            if (i == dir.size() || dir[i] == '/')
-                ::mkdir(dir.substr(0, i).c_str(), 0755);
-        }
-        std::ofstream f(file_path(), std::ios::trunc);
+        // mkdir -p. Errors are ignored (EEXIST is the common case); the
+        // ofstream open below is the real success test.
+        std::error_code ec;
+        std::filesystem::create_directories(fs_path(dir_path()), ec);
+        std::ofstream f(fs_path(file_path()), std::ios::trunc);
         if (!f) return;
         f << "# rockbottom preferences — edit freely; overwritten on clean exit\n";
         f << "sort=" << sort_name(sort) << "\n";

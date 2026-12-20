@@ -329,7 +329,11 @@ inline std::vector<Element> proc_body(const Snapshot& s, const Ctx& cx, const Pr
         char when[64];
         std::time_t t = static_cast<std::time_t>(p.start_sec);
         std::tm tmv{};
+#if MAYA_PLATFORM_WIN32
+        localtime_s(&tmv, &t);   // MS argument order: (out, in)
+#else
         localtime_r(&t, &tmv);
+#endif
         std::strftime(when, sizeof when, "%Y-%m-%d %H:%M:%S", &tmv);
         b.push_back(kv("started", when, pal::label, 14));
     }

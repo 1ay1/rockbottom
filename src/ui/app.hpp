@@ -25,6 +25,7 @@
 // of this file.
 #include <maya/maya.hpp>
 #include <maya/runtime.hpp>
+#include <maya/platform/io.hpp>   // query_terminal_size: the Windows resize net (update(Tick))
 #include <maya/host/interop.hpp>
 #include <maya/host/sources.hpp>
 
@@ -310,6 +311,7 @@ struct App {
 
     struct Tick {};
     struct Resize { int w, h; };
+    struct SizePoll {};                  // Windows: console-size check (see update(SizePoll))
     struct Key { maya::KeyEvent ev; };
     struct Mouse { maya::MouseEvent ev; };
     struct Sampled {                     // a background sample finished
@@ -318,7 +320,7 @@ struct App {
     };
     struct Quit {};
 
-    using Msg = std::variant<Tick, Resize, Key, Mouse, Sampled, Quit>;
+    using Msg = std::variant<Tick, Resize, SizePoll, Key, Mouse, Sampled, Quit>;
 
     // ── the runtime rows ────────────────────────────────────────────────────
     // jaal makes a program DECLARE what it does, and checks it. The Cmd row
@@ -1139,6 +1141,23 @@ struct App {
     static Cmd update(Model& m, Resize r) {
         m.width = r.w;
         m.height = r.h;
+        return {};
+    }
+
+    // Windows has no SIGWINCH: a console resize is a WINDOW_BUFFER_SIZE input
+    // record, and maya's Windows input path drains those without reporting
+    // them, so after startup no ResizeEvent ever arrives. The renderer
+    // re-queries its own size each frame, but the MODEL kept the launch-time
+    // height — the process table then materialized rows for a window a
+    // fraction of the panel's real height and left the rest blank, and every
+    // layout-derived number (page size, scroll clamp, click rows) was wrong.
+    // So poll: one GetConsoleScreenBufferInfo every 150 ms (subscribe()),
+    // cheap enough to be free and fast enough that a drag feels live. An
+    // unchanged size changes nothing, so visual_hash skips the frame.
+    static Cmd update(Model& m, SizePoll) {
+        const auto sz = maya::platform::query_terminal_size(maya::platform::stdout_handle());
+        const int w = sz.width.value, h = sz.height.value;
+        if (w > 0 && h > 0 && (w != m.width || h != m.height)) return update(m, Resize{w, h});
         return {};
     }
 
@@ -2284,7 +2303,7 @@ struct App {
             return {};
         }
         std::vector<int> pids =
-            ui::plan_by_user(m.snap.procs, user, static_cast<int>(::getpid()));
+            ui::plan_by_user(m.snap.procs, user, self_pid());
         if (pids.empty()) {
             m.toast = Toast{"no signalable processes for " + user, false};
             return {};
@@ -2580,8 +2599,13 @@ struct App {
     static Sub subscribe(const Model& m) {
         // Sample cadence is model-driven (< > adjust it); maya re-subscribes
         // after each update so a changed interval takes effect immediately.
-        return Sub::every(std::chrono::milliseconds(std::clamp(m.refresh_ms, 250, 5000)),
-                          Tick{});
+        const auto tick = Sub::every(std::chrono::milliseconds(std::clamp(m.refresh_ms, 250, 5000)),
+                                     Tick{});
+#if MAYA_PLATFORM_WIN32
+        return Sub::batch(tick, Sub::every(std::chrono::milliseconds(150), SizePoll{}));
+#else
+        return tick;
+#endif
     }
 
     // Terminal input. Each event becomes one Msg; update() does the work.

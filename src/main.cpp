@@ -2,6 +2,7 @@
 // to the maya runtime (maya draws; jaal runs the loop).
 
 #include <maya/host/run.hpp>
+#include <maya/runtime.hpp>   // maya::platform::utf8_args
 
 #include "ui/app.hpp"
 #include "core/config.hpp"
@@ -16,10 +17,22 @@
 #include <string>
 #include <thread>
 #include <vector>
-#include <unistd.h>   // getpid, _exit (selfcheck)
 
-int main(int argc, char** argv) {
+int main(int argc, char** raw_argv) {
     using namespace rockbottom;
+
+    // Every string rb handles is UTF-8. On Windows the C runtime's argv is in
+    // the ANSI code page (a --filter=名前 arrives as '?'), so take the wide
+    // command line through maya instead; on POSIX this is argv verbatim. The
+    // char* view below keeps every parser unchanged.
+    std::vector<std::string> args = maya::platform::utf8_args(argc, raw_argv);
+    std::vector<char*> argv_storage;
+    argv_storage.reserve(args.size() + 1);
+    for (std::string& a : args) argv_storage.push_back(a.data());
+    argv_storage.push_back(nullptr);
+    argc = static_cast<int>(args.size());
+    char** argv = argv_storage.data();
+    init_console_io();
 
     // --no-config bypasses the persisted file (fresh defaults + flags only).
     bool no_config = false;
@@ -72,11 +85,12 @@ int main(int argc, char** argv) {
             // is what this code used to do when the deck was 35. Suggest the
             // close ones instead, and point at --themes for the full list.
             std::fprintf(stderr, "unknown theme: %s\n", cfg.theme.c_str());
-            const std::vector<std::string> near = ui::theme_suggestions(cfg.theme, 8);
-            if (!near.empty()) {
+            // (not `near`: <windows.h> defines that as an empty macro)
+            const std::vector<std::string> close_names = ui::theme_suggestions(cfg.theme, 8);
+            if (!close_names.empty()) {
                 std::fprintf(stderr, "did you mean: ");
-                for (std::size_t i = 0; i < near.size(); ++i)
-                    std::fprintf(stderr, "%s%s", i ? ", " : "", near[i].c_str());
+                for (std::size_t i = 0; i < close_names.size(); ++i)
+                    std::fprintf(stderr, "%s%s", i ? ", " : "", close_names[i].c_str());
                 std::fprintf(stderr, "\n");
             }
             std::fprintf(stderr, "run `rb --themes` for all %zu, or press T in-app to browse them.\n",
@@ -156,7 +170,7 @@ int main(int argc, char** argv) {
             // Don't join a stuck thread on the way out: _exit past any
             // destructor that might also block on the wedged resource.
             std::fflush(stderr);
-            _exit(2);
+            std::_Exit(2);
         }
         const Snapshot s = work.get();
 
@@ -171,7 +185,7 @@ int main(int argc, char** argv) {
         // read loop were broken, this is where it shows: an empty list, a
         // process with no name, or a self-pid that can't find itself.
         check(!s.procs.empty(), "process list is non-empty");
-        const int me = static_cast<int>(::getpid());
+        const int me = self_pid();
         bool found_self = false, all_named = true, pids_valid = true;
         double cpu_sum = 0;
         for (const ProcInfo& p : s.procs) {
@@ -241,7 +255,7 @@ int main(int argc, char** argv) {
                 "doctor: sampler did not complete within 30s — a collector is "
                 "wedged (hung syscall or deadlock). This is itself the finding.\n");
             std::fflush(stderr);
-            _exit(2);
+            std::_Exit(2);
         }
         const Snapshot s = work.get();
 
@@ -310,16 +324,39 @@ int main(int argc, char** argv) {
                 : std::to_string(s.nets.size()) + " interface(s), " +
                   std::to_string(s.connections.size()) + " connection(s)");
 
+        // Why a collector can come back empty is a fact about the OS, so the
+        // reason text is per platform; the checks themselves are shared.
+#if MAYA_PLATFORM_WIN32
+        constexpr const char* kNoGpu = "no GPU — no hardware adapter in DXGI (Basic Display / RDP only)";
+        constexpr const char* kNoSensors = "no sensors — Windows has no unprivileged, vendor-neutral "
+                                           "temperature API";
+        constexpr const char* kNoPsi = "no PSI — a Linux kernel interface. Verdict falls back to "
+                                       "CPU / memory / paging heuristics.";
+        constexpr const char* kNoSsd = "no SMART data — not collected on Windows (needs elevation)";
+        constexpr const char* kNoBattery = "no battery — desktop/server";
+        constexpr const char* kNoWireless = "no wireless — not collected on Windows (the Wi-Fi "
+                                            "adapter's traffic shows under net)";
+#else
+        constexpr const char* kNoGpu = "no GPU — nvidia-smi not on PATH, no DRM card in /sys, or no "
+                                       "permission to read it";
+        constexpr const char* kNoSensors = "no sensors — no hwmon in /sys (VM/container), or macOS "
+                                           "(CPU/NVMe temps need private SMC APIs)";
+        constexpr const char* kNoPsi = "no PSI — /proc/pressure absent (Linux <4.20, CONFIG_PSI=n, "
+                                       "or not Linux). Verdict falls back to load/iowait heuristics.";
+        constexpr const char* kNoSsd = "no SMART data — NVMe admin ioctl needs root, or no NVMe device";
+        constexpr const char* kNoBattery = "no battery — desktop/server, or power supply class not exposed";
+        constexpr const char* kNoWireless = "no wireless — no associated wifi in /proc/net/wireless and no "
+                                            "Termux:API (wired machines have none)";
+#endif
+
         row("gpu", !s.gpus.empty(),
             s.gpus.empty()
-                ? "no GPU — nvidia-smi not on PATH, no DRM card in /sys, or no "
-                  "permission to read it"
+                ? std::string(kNoGpu)
                 : std::to_string(s.gpus.size()) + " adapter(s): " + s.gpus.front().name);
 
         row("sensors", !s.sensors.empty(),
             s.sensors.empty()
-                ? "no sensors — no hwmon in /sys (VM/container), or macOS "
-                  "(CPU/NVMe temps need private SMC APIs)"
+                ? std::string(kNoSensors)
                 : std::to_string(s.sensors.size()) + " sensor(s)" +
                   (s.cpu.temp_c > 0
                        ? ", cpu " + std::to_string(static_cast<int>(s.cpu.temp_c)) + "C"
@@ -328,25 +365,23 @@ int main(int argc, char** argv) {
         row("psi", s.psi.cpu.available || s.psi.mem.available || s.psi.io.available,
             (s.psi.cpu.available || s.psi.mem.available || s.psi.io.available)
                 ? "kernel pressure-stall accounting available"
-                : "no PSI — /proc/pressure absent (Linux <4.20, CONFIG_PSI=n, "
-                  "or not Linux). Verdict falls back to load/iowait heuristics.");
+                : kNoPsi);
 
         row("ssd", !s.ssd_health.empty(),
             s.ssd_health.empty()
-                ? "no SMART data — NVMe admin ioctl needs root, or no NVMe device"
+                ? std::string(kNoSsd)
                 : std::to_string(s.ssd_health.size()) + " drive(s) reporting endurance");
 
         row("battery", s.battery.present,
             s.battery.present
                 ? std::to_string(s.battery.percent) + "%" +
                       (s.battery.charging ? " charging" : " on battery")
-                : "no battery — desktop/server, or power supply class not exposed");
+                : std::string(kNoBattery));
 
         row("wireless", s.wireless.wifi_present || s.wireless.cell_present,
             (s.wireless.wifi_present || s.wireless.cell_present)
                 ? "wireless telemetry present"
-                : "no wireless — no associated wifi in /proc/net/wireless and no "
-                  "Termux:API (wired machines have none)");
+                : kNoWireless);
 
         {
             // Accounts / sessions / disk-per-user. The disk half is the

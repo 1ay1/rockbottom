@@ -2,10 +2,10 @@ name: ci
 
 # Build rockbottom, run the headless render/topology tests, and smoke-run the
 # `rb` binary on every push / PR across all supported platforms. rockbottom
-# targets Linux (x86_64 + arm64) and Apple Silicon macOS — there is no Windows
-# backend, and Intel macOS is not built (the macos-13 runner image is retired).
+# targets Linux (x86_64 + arm64), Apple Silicon macOS and Windows x64 (MSVC).
+# Intel macOS is not built (the macos-13 runner image is retired).
 # The matrix exercises each per-platform backend (procfs/sysfs on Linux,
-# mach/IOKit on macOS) where it actually runs.
+# mach/IOKit on macOS, NT/Win32 on Windows) where it actually runs.
 #
 # maya is a git submodule and maya now carries jaal, so every checkout is
 # recursive. macOS builds with Homebrew GCC (Apple Clang's libc++ lacks
@@ -216,6 +216,68 @@ jobs:
           cmake -B build-shared -G Ninja -DCMAKE_BUILD_TYPE=Release -DRB_STANDALONE=OFF
           cmake --build build-shared -j
           ./build-shared/rb --version
+
+  # Windows: the NT/Win32 backend, built with MSVC — the release toolchain.
+  # cl ships with the runner's Visual Studio; msvc-dev-cmd puts it (and the
+  # Ninja VS bundles) on PATH, the same setup maya's own MSVC leg uses.
+  # RB_STANDALONE=ON means the static CRT (/MT), and CMake's post-build
+  # assert_standalone reads rb.exe's import table with `link /dump` and fails
+  # the Build step on any C/C++ runtime DLL or any DLL not in System32.
+  windows:
+    name: build+smoke (windows-x64-msvc)
+    runs-on: windows-2025
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          submodules: recursive
+
+      - name: Setup MSVC
+        uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+
+      - name: Configure
+        shell: pwsh
+        # RB_WERROR=ON, same as the Linux/macOS legs: rb's own code is clean
+        # under cl /W4 (minus the curated /wd list in CMakeLists), so a new
+        # cl diagnostic fails the build instead of scrolling past. It only
+        # applies to rb's targets; maya's own warnings are maya's business.
+        run: >
+          cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+          -DCMAKE_CXX_COMPILER=cl -DRB_STANDALONE=ON -DRB_WERROR=ON
+
+      - name: Build
+        run: cmake --build build -j
+
+      # rb_render_grid, rb_core_logic (incl. the Windows process-control
+      # checks against a real child), rb_home_scan, rb_selfcheck, rb_layering.
+      - name: Run tests
+        run: ctest --test-dir build --output-on-failure
+
+      - name: Smoke-run the binary
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          foreach ($a in '--version', '--help', '--selfcheck', '--doctor', '--topology') {
+            & .\build\rb.exe $a
+            if ($LASTEXITCODE -ne 0) { throw "rb.exe $a exited $LASTEXITCODE" }
+          }
+
+      # Same intent as the Linux/macOS portability steps, visible in the log:
+      # rb.exe must import nothing but Windows' own DLLs.
+      - name: Binary must be portable (Windows)
+        shell: pwsh
+        run: |
+          $deps = (dumpbin /nologo /dependents build\rb.exe) -match '\.dll\s*$' |
+                  ForEach-Object { $_.Trim().ToLower() }
+          $deps
+          $bad = $deps | Where-Object {
+            $_ -match '^(vcruntime|msvcp|ucrtbase|api-ms-win-crt-|concrt|libstdc|libgcc|libwinpthread|libc\+\+)' -or
+            (-not ($_ -like 'api-ms-win-*') -and -not (Test-Path "$env:SystemRoot\System32\$_"))
+          }
+          if ($bad) { Write-Error "rb.exe imports non-system DLLs: $($bad -join ', ')"; exit 1 }
+          "ok: rb.exe imports only Windows system DLLs"
 
   # The Linux RELEASE binaries are built against musl (Alpine), not glibc — it
   # is what makes them genuinely static with no glibc version floor. That

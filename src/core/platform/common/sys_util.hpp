@@ -16,12 +16,17 @@
 #include <cstring>
 #include <string>
 #include <vector>
+
+// The platform decision is maya's (re-exported from its runtime); rb never
+// reads a compiler's raw target macro to pick an OS.
+#include <maya/platform/detect.hpp>
+
+#if !MAYA_PLATFORM_WIN32
 #include <fcntl.h>
 #include <unistd.h>
-#ifndef _WIN32
 #include <pwd.h>      // getpwuid_r / struct passwd (macOS resolver)
 #endif
-#ifdef __linux__
+#if MAYA_OS_LINUX
 // The Linux-only getent fallback spawns a helper directly (no shell) and
 // reaps it; see user_of() for why popen() is not acceptable here.
 #include <spawn.h>
@@ -30,6 +35,7 @@
 
 namespace rockbottom::sys {
 
+#if !MAYA_PLATFORM_WIN32
 // Read an entire (small, virtual) file into `out`, REUSING its capacity. This
 // is the hot path: sample_procs() reads /proc/<pid>/{stat,statm,io,cmdline}
 // for hundreds of pids every tick, and the old std::ifstream + std::stringstream
@@ -72,6 +78,27 @@ inline bool slurp_into(const char* path, std::string& out) {
     if (!ok) { out.clear(); return false; }
     return true;
 }
+#else
+// Windows has no procfs/sysfs, so nothing hot reads files here; this exists so
+// shared callers that slurp a small regular file still compile. Same contract:
+// capped, false + empty on failure.
+inline bool slurp_into(const char* path, std::string& out) {
+    constexpr std::size_t kMaxSlurp = 8u << 20;
+    out.clear();
+    std::FILE* f = std::fopen(path, "rb");
+    if (!f) return false;
+    char buf[4096];
+    std::size_t n;
+    while ((n = std::fread(buf, 1, sizeof buf, f)) > 0) {
+        out.append(buf, n);
+        if (out.size() >= kMaxSlurp) break;
+    }
+    const bool ok = !std::ferror(f);
+    std::fclose(f);
+    if (!ok) out.clear();
+    return ok;
+}
+#endif
 
 // Read an entire (small, virtual) file into a fresh string. Empty on failure.
 // Convenience wrapper over slurp_into for cold callers that don't keep a
@@ -82,6 +109,8 @@ inline std::string slurp(const char* path) {
     return s;
 }
 inline std::string slurp(const std::string& path) { return slurp(path.c_str()); }
+
+#if !MAYA_PLATFORM_WIN32
 
 // Files kept open and re-read with pread at offset 0. A sysfs attribute
 // regenerates its value on every read from offset 0, so this skips the
@@ -133,6 +162,7 @@ private:
     std::vector<Entry> files_;
     std::size_t budget_, open_ = 0;
 };
+#endif  // !MAYA_PLATFORM_WIN32 (FdList: sysfs attributes re-read with pread)
 
 inline std::string first_line(const std::string& s) {
     auto nl = s.find('\n');
@@ -272,8 +302,11 @@ inline void push_hist2(std::array<float, N>& a, std::array<float, N>& b,
 //
 // Returns the uid as a decimal string if nothing can name it — an unresolvable
 // uid is a real state (deleted account, unmapped container id), not an error.
+//
+// POSIX only: Windows identifies owners by SID, resolved in its own backend.
+#if !MAYA_PLATFORM_WIN32
 inline std::string user_of(uid_t uid) {
-#if defined(__APPLE__)
+#if MAYA_PLATFORM_MACOS
     // Dynamically linked, Directory-Services-backed: getpwuid_r is safe and
     // complete. _r variant so this stays reentrant across sampler threads.
     struct passwd pw{};
@@ -283,7 +316,7 @@ inline std::string user_of(uid_t uid) {
         pw.pw_name && pw.pw_name[0]) {
         return std::string(pw.pw_name);
     }
-#elif !defined(_WIN32)
+#else
     // 1) Parse /etc/passwd directly. No NSS, no dlopen, cannot segfault in a
     //    static binary. Line format: name:passwd:uid:gid:gecos:dir:shell
     if (std::FILE* pf = std::fopen("/etc/passwd", "r")) {
@@ -379,5 +412,6 @@ inline std::string user_of(uid_t uid) {
 
     return std::to_string(uid);
 }
+#endif  // !MAYA_PLATFORM_WIN32
 
 }  // namespace rockbottom::sys

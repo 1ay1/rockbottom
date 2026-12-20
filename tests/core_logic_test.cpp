@@ -1198,6 +1198,113 @@ void test_user_stats() {
 }
 }  // namespace
 
+#if MAYA_PLATFORM_WIN32
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#include <chrono>
+#include <thread>
+
+namespace {
+// The Windows signal_process() is a translation layer (no kill(2) exists), so
+// pin every mapping against a real child: SIGSTOP really suspends (and the
+// sampler then reports 'T'), SIGCONT resumes, SIGKILL terminates, SIGTERM on
+// a windowless process REFUSES instead of escalating, and a signal with no
+// Windows meaning is refused.
+void test_windows_control() {
+    std::printf("\n\x1b[1mwindows process control\x1b[0m\n");
+    wchar_t cmd[] = L"ping.exe -n 60 127.0.0.1";
+    STARTUPINFOW si{};
+    si.cb = sizeof si;
+    PROCESS_INFORMATION pi{};
+    if (!::CreateProcessW(nullptr, cmd, nullptr, nullptr, FALSE, CREATE_NO_WINDOW,
+                          nullptr, nullptr, &si, &pi)) {
+        check(false, "spawn a child to signal");
+        return;
+    }
+    const int pid = static_cast<int>(pi.dwProcessId);
+    auto state_of = [&](Sampler& s) {
+        const Snapshot snap = s.sample(SortKey::Pid);
+        for (const ProcInfo& p : snap.procs) if (p.pid == pid) return p.state;
+        return '?';
+    };
+    Sampler s;
+    check(state_of(s) != '?', "the sampler lists a freshly spawned child");
+
+    check(signal_process(pid, SIGSTOP).empty(), "SIGSTOP suspends");
+    check(state_of(s) == 'T', "a suspended process reads as state T");
+    check(signal_process(pid, SIGCONT).empty(), "SIGCONT resumes");
+    check(state_of(s) != 'T', "a resumed process is no longer T");
+
+    const std::string term = signal_process(pid, SIGTERM);
+    check(!term.empty() && ::WaitForSingleObject(pi.hProcess, 300) == WAIT_TIMEOUT,
+          "SIGTERM on a windowless process refuses, and does not kill");
+    check(!signal_process(pid, SIGUSR1).empty(), "a signal with no Windows meaning is refused");
+    check(!signal_process(0, SIGKILL).empty() && !signal_process(4, SIGKILL).empty(),
+          "idle / System pids are refused");
+
+    check(renice_process(pid, 10).empty(), "renice to below-normal succeeds");
+    check(::GetPriorityClass(pi.hProcess) == BELOW_NORMAL_PRIORITY_CLASS,
+          "nice 10 maps to BELOW_NORMAL_PRIORITY_CLASS");
+
+    check(signal_process(pid, SIGKILL).empty(), "SIGKILL terminates");
+    check(::WaitForSingleObject(pi.hProcess, 5000) == WAIT_OBJECT_0, "the child actually exited");
+    check(self_pid() == static_cast<int>(::GetCurrentProcessId()), "self_pid is this process");
+    // Once our handles go, the exited process object is freed and its pid
+    // no longer opens: the action must fail rather than report success.
+    ::CloseHandle(pi.hThread);
+    ::CloseHandle(pi.hProcess);
+    check(!signal_process(pid, SIGKILL).empty(), "signalling an exited pid fails");
+}
+
+// What a non-elevated user sees in the process table: every row has an
+// owner (WTS / token / SCM / fixed identity / inheritance — proc.cpp), the
+// load average is live, and the OS reads like winver, not an NT triple.
+void test_windows_identity() {
+    std::printf("\n\x1b[1mwindows process identity\x1b[0m\n");
+    Sampler s;
+    (void)s.sample(SortKey::Pid);
+    ::Sleep(300);
+    const Snapshot snap = s.sample(SortKey::Pid);
+
+    int known = 0;
+    std::string system_user, self_user, unknown;
+    for (const ProcInfo& p : snap.procs) {
+        if (!p.user.empty() && p.user != "?") ++known;
+        else if (unknown.size() < 200) unknown += " " + p.name;
+        if (p.pid == 4) system_user = p.user;
+        if (p.pid == self_pid()) self_user = p.user;
+    }
+    const int total = static_cast<int>(snap.procs.size());
+    std::printf("  owners: %d/%d known%s%s\n", known, total,
+                unknown.empty() ? "" : "; unknown:", unknown.c_str());
+    check(total > 10, "the process table is populated");
+    check(!system_user.empty() && system_user != "?", "pid 4 (System) has an owner");
+    check(!self_user.empty() && self_user != "?", "our own process has an owner");
+    check(known * 100 >= total * 95, ">= 95% of processes have a resolved owner");
+
+    bool svc_cmd = false;
+    for (const ProcInfo& p : snap.procs)
+        if (p.name == "svchost.exe" && !p.cmd.empty() && p.cmd != p.name) svc_cmd = true;
+    check(svc_cmd, "svchost rows carry a command line or their hosted services");
+
+    const auto& la = snap.cpu.loadavg;
+    std::printf("  load %.2f %.2f %.2f, running %d\n", la[0], la[1], la[2], snap.running);
+    check(la[0] > 0 && la[1] > 0 && la[2] > 0,
+          "load average is synthesized (the sampling thread itself is runnable)");
+
+    std::printf("  os: %s\n", snap.kernel.c_str());
+    check(snap.kernel.starts_with("Windows ") && !snap.kernel.starts_with("Windows NT"),
+          "OS is named the way winver names it");
+    check(snap.kernel.find('(') != std::string::npos, "OS string carries the build number");
+}
+}  // namespace
+#endif
+
 int main() {
     std::printf("\x1b[1mrockbottom core logic tests\x1b[0m\n");
     test_units();
@@ -1206,6 +1313,10 @@ int main() {
     test_kill_plan();
     test_user_stats();
     test_verdict();
+#if MAYA_PLATFORM_WIN32
+    test_windows_control();
+    test_windows_identity();
+#endif
 
     std::printf("\n%d checks, %d failure%s\n",
                 checks, failures, failures == 1 ? "" : "s");

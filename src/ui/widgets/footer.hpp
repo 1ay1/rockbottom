@@ -83,7 +83,7 @@ public:
         };
         // StatusBar idiom: a thin rail separator between logical hint groups
         // so the strip reads as segments, not one long word soup.
-        auto sep = []() -> Element {
+        auto rail = []() -> Element {
             return (text(" │") | nowrap | fgc(pal::faint)).build();
         };
 
@@ -186,7 +186,7 @@ public:
             // Drop order (first → last): rails · r · g · 1-7 · l · t · s ·
             // K · space · / · ? — q·quit and x·end never shed.
             parts.push_back({act_hint("q", "quit", FooterAct::Quit)});          // essential
-            parts.push_back({sep(), 1});
+            parts.push_back({rail(), 1});
             // g·top over ↑↓·select: the arrows are self-evident in a list
             // (nobody needs telling they move the cursor), whereas jumping
             // back to the busiest process is the thing you actually want
@@ -194,14 +194,14 @@ public:
             // in `?`.
             parts.push_back({act_hint("g", "top", FooterAct::Top), 2});
             parts.push_back({act_hint("/", "filter", FooterAct::Filter), 7});
-            parts.push_back({sep(), 1});
+            parts.push_back({rail(), 1});
             parts.push_back({act_hint("x", "end", FooterAct::End)});            // essential
             parts.push_back({act_hint("K", "kill", FooterAct::Kill), 5});
             parts.push_back({act_hint("l", "signal", FooterAct::Signal), 3});
             parts.push_back({act_hint("r", "nice", FooterAct::Nice), 2});
             parts.push_back({act_hint("t", "tree", FooterAct::Tree), 4});
             parts.push_back({act_hint("s", "sort", FooterAct::Sort), 4});
-            parts.push_back({sep(), 1});
+            parts.push_back({rail(), 1});
             // 1-7, not 1-6: the USERS pane is the seventh and was left out
             // of this label when it shipped, so the only way to find it was
             // the help screen. A pane nobody can discover may as well not
