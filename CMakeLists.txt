@@ -283,6 +283,14 @@ add_executable(rockbottom
 target_link_libraries(rockbottom PRIVATE maya::app rb_warnings rb_platform)
 target_include_directories(rockbottom PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
 
+# Windows: `rb --tray`, the notification-area companion (src/tray/). App-only,
+# so it rides on the executable rather than on rb_platform: the tests and the
+# bench never draw an icon. shell32 = Shell_NotifyIcon, gdi32 = the icon DIB.
+if(WIN32)
+    target_sources(rockbottom PRIVATE src/tray/win_tray.cpp)
+    target_link_libraries(rockbottom PRIVATE shell32 gdi32 user32)
+endif()
+
 # rockbottom uses zero C++ modules (no `import`, no module units), but CMake >=
 # 3.28 turns ON `import std`-style module dependency SCANNING by default for any
 # C++20+ target under Ninja. That scan runs each TU through GCC's -fmodules-ts /

@@ -76,6 +76,12 @@ try {
 
     New-Item -ItemType Directory -Force -Path $Prefix | Out-Null
     $dest = Join-Path $Prefix 'rb.exe'
+    # The tray companion (rb --tray) keeps rb.exe open, which would block the
+    # replace. Stop it here and start it again once the new binary is in.
+    $trays = @(Get-CimInstance Win32_Process -Filter "Name='rb.exe'" -ErrorAction SilentlyContinue |
+        Where-Object { $_.ExecutablePath -eq $dest -and $_.CommandLine -match '--tray-host' })
+    foreach ($t in $trays) { Stop-Process -Id $t.ProcessId -Force -ErrorAction SilentlyContinue }
+    if ($trays.Count -gt 0) { Start-Sleep -Milliseconds 500 }
     # Replacing a running rb.exe fails with a sharing violation; say why.
     try {
         Move-Item -Force (Join-Path $tmp $asset) $dest
@@ -88,6 +94,12 @@ try {
 
 Write-Host "Installed rb to $dest"
 & $dest --version
+if ($trays.Count -gt 0) {
+    & $dest --tray | Out-Null
+    Write-Host 'Restarted the rb tray icon.'
+} else {
+    Write-Host 'Tip: rb --tray keeps a live icon in the notification area.'
+}
 
 if (-not $NoPath) {
     # The USER Path, read raw from the registry so %VARS% inside it survive

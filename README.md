@@ -40,6 +40,14 @@ It verifies the SHA-256 the same way, installs `rb.exe` to
 `%LOCALAPPDATA%\Programs\rockbottom` and adds that directory to your user Path
 (no administrator rights needed).
 
+`rb --tray` keeps rb in the notification area. The icon is a live CPU chart
+with a RAM gauge, coloured by the verdict, and it follows the light or dark
+taskbar. Hover over it for health, CPU, RAM and the busiest process. Click it to
+open rb, or to bring back the window it already opened. Right-click it for live
+readings, **Notify when critical** (one notification per bad episode, which
+respects Focus assist) and **Start with Windows**. It samples every 2 s, using
+about 0.5% of one core.
+
 Prebuilt binaries: Linux x86_64 and arm64, macOS on Apple Silicon, and Windows
 x64 (built with MSVC against the static C runtime, so no VC++ redistributable is
 needed; it also runs under emulation on Windows on ARM). The Linux

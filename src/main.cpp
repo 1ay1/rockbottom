@@ -7,6 +7,7 @@
 #include "ui/app.hpp"
 #include "core/config.hpp"
 #include "core/sampler.hpp"
+#include "tray/tray.hpp"
 
 #include <algorithm>
 #include <chrono>
@@ -34,6 +35,18 @@ int main(int argc, char** raw_argv) {
     char** argv = argv_storage.data();
     init_console_io();
 
+#if MAYA_PLATFORM_WIN32
+    // The notification-area companion bypasses config and the TUI entirely.
+    for (int i = 1; i < argc; ++i) {
+        if (std::strcmp(argv[i], "--tray") == 0) return tray::start();
+        if (std::strcmp(argv[i], "--tray-host") == 0) {
+            bool announce = false;
+            for (int j = 1; j < argc; ++j)
+                if (std::strcmp(argv[j], "--announce") == 0) announce = true;
+            return tray::host(announce);
+        }
+    }
+#endif
     // --no-config bypasses the persisted file (fresh defaults + flags only).
     bool no_config = false;
     bool topology  = false;

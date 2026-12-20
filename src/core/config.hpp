@@ -208,6 +208,11 @@ struct Config {
                 "  --selfcheck       verify the sampler produces sane data, then exit\n"
                 "  --doctor          report every collector's status (and why one is\n"
                 "                    empty), then exit — include this in bug reports\n"
+#if MAYA_PLATFORM_WIN32
+                "  --tray            keep rb in the notification area: a live CPU/RAM\n"
+                "                    icon, an alert when the machine is in trouble,\n"
+                "                    click to open (right-click: Start with Windows)\n"
+#endif
                 "  -h, --help        show this help and exit\n"
                 "  -v, --version     show version and exit\n\n"
                 "in-app: ? for the full key reference. state persists between runs.\n");
