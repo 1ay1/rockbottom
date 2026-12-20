@@ -304,6 +304,55 @@ set_target_properties(rockbottom PROPERTIES CXX_SCAN_FOR_MODULES OFF)
 # The binary is `rb` — short, one hand, the way you'll actually type it.
 set_target_properties(rockbottom PROPERTIES OUTPUT_NAME rb)
 
+# ── rb-gui: the GPU frontend (mayag) ───────────────────────────────────────
+# The same core (sampler, verdict, platform collectors) drawn in a window by
+# mayag instead of a terminal by maya. A separate executable, so `rb` stays a
+# small console binary with no GPU code in it. mayag is header-only on jaal;
+# it shares maya's jaal tree (one runtime in the build). ON by default on
+# Windows, where the window backend (Win32 + D3D11) is the native one; opt in
+# elsewhere with -DRB_GUI=ON.
+set(_rb_gui_default OFF)
+if(WIN32 AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/third_party/mayag/CMakeLists.txt")
+    set(_rb_gui_default ON)
+endif()
+option(RB_GUI "Build rb-gui, the mayag (GPU) window frontend" ${_rb_gui_default})
+if(RB_GUI)
+    set(MAYAG_JAAL_DIR "${CMAKE_CURRENT_SOURCE_DIR}/third_party/maya/third_party/jaal" CACHE PATH "" FORCE)
+    set(MAYAG_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
+    set(MAYAG_BUILD_TESTS    OFF CACHE BOOL "" FORCE)
+    set(MAYAG_INSTALL        OFF CACHE BOOL "" FORCE)
+    set(MAYAG_WITH_VULKAN    OFF CACHE BOOL "" FORCE)   # D3D11 on Windows; Vulkan stays opt-in
+    add_subdirectory(third_party/mayag SYSTEM)
+
+    add_executable(rockbottom_gui
+        src/gui/main.cpp
+        src/core/sampler.cpp
+        src/core/verdict.cpp
+        ${RB_PLATFORM_SRC}
+    )
+    # mayag::mayag carries jaal (whose target header maya/platform/detect.hpp
+    # reads); rb never names jaal itself (tests/lint/layering.cmake).
+    target_link_libraries(rockbottom_gui PRIVATE mayag::mayag rb_warnings rb_platform)
+    target_include_directories(rockbottom_gui PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
+    target_include_directories(rockbottom_gui SYSTEM PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/third_party/maya/include")
+    set_target_properties(rockbottom_gui PROPERTIES CXX_SCAN_FOR_MODULES OFF OUTPUT_NAME rb-gui)
+    if(WIN32)
+        # The core reads files with fopen (as maya's build allows rb to).
+        target_compile_definitions(rockbottom_gui PRIVATE _CRT_SECURE_NO_WARNINGS)
+        if(MSVC)
+            # C4702 (unreachable code) is raised by the optimiser inside
+            # mayag's host templates, where /external:W0 cannot reach it.
+            target_compile_options(rockbottom_gui PRIVATE /wd4702)
+        endif()
+        # A window app: no console flashes up when it starts. main() stays the
+        # entry point; --png reattaches to the parent's console.
+        set_target_properties(rockbottom_gui PROPERTIES WIN32_EXECUTABLE ON)
+        if(MSVC)
+            target_link_options(rockbottom_gui PRIVATE /ENTRY:mainCRTStartup)
+        endif()
+    endif()
+endif()
+
 # ── standalone linking ────────────────────────────────────────────
 # We promise "standalone binary — no build, no deps". Getting there took three
 # separate bugs, all the same shape: the published artifact depended on

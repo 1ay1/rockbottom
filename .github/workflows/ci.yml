@@ -264,6 +264,20 @@ jobs:
             if ($LASTEXITCODE -ne 0) { throw "rb.exe $a exited $LASTEXITCODE" }
           }
 
+      # rb-gui (the mayag window frontend): render one real frame through the
+      # software rasteriser -- no display needed -- at all three layouts.
+      - name: Smoke-render rb-gui
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          foreach ($s in @('1440 960', '740 900', '1760 1000')) {
+            $w, $h = $s -split ' '
+            $out = "rb-gui-$w.png"
+            $p = Start-Process .\build\rb-gui.exe -ArgumentList '--png', $out, '--samples', '2', '--size', $w, $h -Wait -PassThru
+            if ($p.ExitCode -ne 0 -or -not (Test-Path $out)) { throw "rb-gui --png at $s failed ($($p.ExitCode))" }
+            "ok: $out $((Get-Item $out).Length) bytes"
+          }
+
       # Same intent as the Linux/macOS portability steps, visible in the log:
       # rb.exe must import nothing but Windows' own DLLs.
       - name: Binary must be portable (Windows)
