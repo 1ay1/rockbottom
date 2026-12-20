@@ -125,10 +125,18 @@ int main(int argc, char** raw_argv) {
         // the full list), so the bench measures exactly the sort + ProcInfo
         // build the running program pays each tick — no cap to under-measure it.
         (void)sampler.sample(cfg.sort, /*fast=*/true);   // prime: cold caches
+        // Then a few full samples, so one-time setup (GPU counters, the
+        // service census, account lookups) isn't billed to the steady state.
+        for (int i = 0; i < 5; ++i) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(100));
+            (void)sampler.sample(cfg.sort, /*fast=*/false);
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(300));
 
         constexpr int kIters = 40;
         std::vector<double> ms;
         ms.reserve(kIters);
+        const double cpu0 = self_cpu_ms();
         for (int i = 0; i < kIters; ++i) {
             const auto t0 = clock::now();
             const Snapshot s = sampler.sample(cfg.sort, /*fast=*/false);
@@ -143,11 +151,17 @@ int main(int argc, char** raw_argv) {
         std::sort(sorted.begin(), sorted.end());
         double sum = 0;
         for (double d : ms) sum += d;
-        std::printf("sample() x%d   mean %.2f ms   median %.2f ms   p90 %.2f ms   max %.2f ms\n",
+        // CPU over the whole run (all threads: the GPU worker included; the
+        // sleeps cost nothing) per sample: what each tick really costs the
+        // machine, unmoved by other load the way the wall times above are.
+        // Let an in-flight GPU run finish first so it's counted.
+        std::this_thread::sleep_for(std::chrono::milliseconds(300));
+        const double cpu_per = (self_cpu_ms() - cpu0) / kIters;
+        std::printf("sample() x%d   mean %.2f ms   median %.2f ms   p90 %.2f ms   max %.2f ms   (wall)\n",
                     kIters, sum / kIters, sorted[kIters / 2],
                     sorted[(kIters * 9) / 10], sorted.back());
-        std::printf("steady-state CPU at 1s refresh ≈ %.2f%% of one core\n",
-                    (sorted[kIters / 2] / 1000.0) * 100.0);
+        std::printf("CPU per sample %.2f ms  ->  at 1s refresh \u2248 %.2f%% of one core\n",
+                    cpu_per, cpu_per / 1000.0 * 100.0);
         return 0;
     }
 

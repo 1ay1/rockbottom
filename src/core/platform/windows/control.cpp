@@ -18,6 +18,8 @@
 
 #include "win_util.hpp"
 
+#include <intrin.h>
+
 #include <cstdlib>
 
 namespace rockbottom {
@@ -102,6 +104,32 @@ std::string renice_process(int pid, int nice) {
 }
 
 int self_pid() { return static_cast<int>(::GetCurrentProcessId()); }
+
+// GetProcessTimes only advances on the 15.6 ms clock tick, too coarse for a
+// few-ms sample. On x86 the process cycle count runs at the invariant TSC
+// rate, so TSC ticks per ms (timed across a short sleep, which a busy
+// machine can't distort) convert it exactly.
+double self_cpu_ms() {
+#if defined(_M_X64) || defined(_M_IX86)
+    static const double cycles_per_ms = [] {
+        LARGE_INTEGER f{}, q0{}, q1{};
+        ::QueryPerformanceFrequency(&f);
+        ::QueryPerformanceCounter(&q0);
+        const unsigned long long t0 = __rdtsc();
+        ::Sleep(30);
+        const unsigned long long t1 = __rdtsc();
+        ::QueryPerformanceCounter(&q1);
+        const double ms = static_cast<double>(q1.QuadPart - q0.QuadPart) * 1000.0 / static_cast<double>(f.QuadPart);
+        return ms > 0 && t1 > t0 ? static_cast<double>(t1 - t0) / ms : 0.0;
+    }();
+    ULONG64 c = 0;
+    if (cycles_per_ms > 0 && ::QueryProcessCycleTime(::GetCurrentProcess(), &c))
+        return static_cast<double>(c) / cycles_per_ms;
+#endif
+    FILETIME cr{}, ex{}, k{}, u{};
+    if (!::GetProcessTimes(::GetCurrentProcess(), &cr, &ex, &k, &u)) return 0;
+    return static_cast<double>(win::u64(k) + win::u64(u)) / 1e4;
+}
 
 namespace {
 UINT g_orig_out_cp = 0;

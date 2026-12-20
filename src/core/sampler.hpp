@@ -49,6 +49,11 @@ enum class SortKey { Cpu, Mem, Io, Pid, Name, Port };
 // This process's own pid (the UI excludes itself from mass-kill plans).
 [[nodiscard]] int self_pid();
 
+// CPU time this process has used so far, all threads, user + kernel, in ms.
+// --bench reports it: unlike wall time it doesn't move when the machine is
+// busy, and it includes work on worker threads (the GPU collector).
+[[nodiscard]] double self_cpu_ms();
+
 // Make the process's std streams speak UTF-8 before anything is printed
 // (--help, --selfcheck, --doctor). A no-op on POSIX; on Windows it switches
 // the console output code page so "—" doesn't print as mojibake.
@@ -109,6 +114,14 @@ public:
     // there, and on NVIDIA it costs two extra nvidia-smi runs (pmon alone is
     // ~28ms of cpu), so skip it while nobody is looking.
     void set_want_gpu_procs(bool on) { want_gpu_procs_.store(on, std::memory_order_relaxed); }
+
+    // Whether anyone reads listening ports / the connection table, and the
+    // user accounts / login sessions. The TUI does (the PORT column, the net
+    // and users panes); the Windows tray shows neither, and skipping them
+    // saves it the socket-table walk every tick and the account lookups
+    // every 5 s. Off leaves those parts of the Snapshot empty.
+    void set_want_ports(bool on) { want_ports_.store(on, std::memory_order_relaxed); }
+    void set_want_accounts(bool on) { want_accounts_.store(on, std::memory_order_relaxed); }
 
     // Static machine facts, populated once in the constructor.
     int         ncpu() const { return ncpu_; }
@@ -344,6 +357,8 @@ private:
     std::atomic<bool>                     want_hist_{false}; // ship every proc's cpu ring
     std::atomic<bool>                     want_disk_{false}; // users pane open → scan homes
     std::atomic<bool>                     want_gpu_procs_{false}; // gpu pane open → per-proc gpu table
+    std::atomic<bool>                     want_ports_{true};      // ports + connections read by someone
+    std::atomic<bool>                     want_accounts_{true};   // accounts + sessions read by someone
     bool                                  gpu_procs_wanted_ = false; // last value seen, sampler thread only
 
     // ── Wall-clock throttles for SLOW-CHANGING collectors ──

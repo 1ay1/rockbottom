@@ -13,6 +13,7 @@
 #include <string>
 #if !MAYA_PLATFORM_WIN32
 #include <sys/resource.h>
+#include <time.h>
 #include <unistd.h>
 #endif
 
@@ -54,6 +55,11 @@ std::string renice_process(int pid, int nice) {
 }
 
 int self_pid() { return static_cast<int>(::getpid()); }
+double self_cpu_ms() {
+    timespec ts{};
+    if (::clock_gettime(CLOCK_PROCESS_CPUTIME_ID, &ts) != 0) return 0;
+    return static_cast<double>(ts.tv_sec) * 1e3 + static_cast<double>(ts.tv_nsec) / 1e6;
+}
 void init_console_io() {}
 
 // read_static() and every sample_*() collector are defined per-platform under
@@ -258,7 +264,7 @@ Snapshot Sampler::sample(SortKey sort, bool fast) {
     // (~1.5s) and reuse the cached pid_ports_ map in between. First sample
     // always runs it — UNLESS this is a fast startup prime, where we skip it so
     // the first paint doesn't wait on walking every process's fd table.
-    if (!fast && due(ports_at_, ms(1500))) sample_ports();
+    if (!fast && want_ports_.load(std::memory_order_relaxed) && due(ports_at_, ms(1500))) sample_ports();
     phase("ports");
     sample_procs(s, sort, dt);
     phase("procs");
@@ -280,13 +286,14 @@ Snapshot Sampler::sample(SortKey sort, bool fast) {
     // quota-enabled filesystem, so this is throttled hard — account identity
     // changes on the timescale of useradd, not of a refresh tick. Skipped on
     // a fast prime so the first paint never waits on NSS.
-    if (!fast && due(accounts_at_, ms(5000))) {
+    const bool want_accounts = want_accounts_.load(std::memory_order_relaxed);
+    if (!fast && want_accounts && due(accounts_at_, ms(5000))) {
         sample_accounts(accounts_cache_, sessions_cache_);
         // Kick at most one background home-directory scan per pass, for the
         // accounts quotas didn't answer. This never blocks: it either starts a
         // thread or returns immediately.
         start_home_scan(accounts_cache_);
-    } else if (!fast && want_disk_.load(std::memory_order_relaxed)) {
+    } else if (!fast && want_accounts && want_disk_.load(std::memory_order_relaxed)) {
         // The pane was JUST opened, mid-throttle-window. Kick the scan off the
         // already-cached account list rather than making the user stare at
         // "—" for up to five seconds — start_home_scan is itself idempotent

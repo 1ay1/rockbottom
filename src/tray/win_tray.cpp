@@ -1075,7 +1075,10 @@ int host() {
     // Let a non-elevated explorer / `rb --tray` reach us if we run elevated.
     ::ChangeWindowMessageFilterEx(tray->hwnd, tray->taskbar_created, MSGFLT_ALLOW, nullptr);
 
-    // Prime the deltas (the first sample has no interval), then draw.
+    // Prime the deltas (the first sample has no interval), then draw. The
+    // tray shows no ports, connections or accounts: don't collect them.
+    tray->sampler.set_want_ports(false);
+    tray->sampler.set_want_accounts(false);
     (void)tray->sampler.sample(SortKey::Cpu, /*fast=*/true);
     tray->light = taskbar_is_light();
     tray->icon_px = small_icon_px();

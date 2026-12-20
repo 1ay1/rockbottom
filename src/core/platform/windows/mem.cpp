@@ -33,13 +33,19 @@ void Sampler::sample_mem(MemInfo& m) {
     m.used      = Bytes{ms.ullTotalPhys > ms.ullAvailPhys ? ms.ullTotalPhys - ms.ullAvailPhys : 0};
 
     PERFORMANCE_INFORMATION pi{};
-    if (::GetPerformanceInfo(&pi, sizeof pi)) {
+    WinState& ws = *win_;
+    const auto now = std::chrono::steady_clock::now();
+    if ((first_ || now - ws.perf_info_at >= std::chrono::seconds(5)) && ::GetPerformanceInfo(&pi, sizeof pi)) {
         const std::uint64_t page = pi.PageSize ? pi.PageSize : static_cast<std::uint64_t>(page_size_);
-        m.cached = Bytes{static_cast<std::uint64_t>(pi.SystemCache) * page};
-        m.wired  = Bytes{static_cast<std::uint64_t>(pi.KernelNonpaged) * page};
+        ws.cached_bytes = static_cast<std::uint64_t>(pi.SystemCache) * page;
+        ws.wired_bytes  = static_cast<std::uint64_t>(pi.KernelNonpaged) * page;
+        ws.perf_info_at = now;
     }
+    m.cached = Bytes{ws.cached_bytes};
+    m.wired  = Bytes{ws.wired_bytes};
 
-    std::vector<std::byte> buf(4096);
+    std::vector<std::byte>& buf = ws.pagefile_buf;
+    if (buf.empty()) buf.resize(4096);
     if (win::query_system_info(win::kSystemPageFileInformation, buf)) {
         std::uint64_t tot = 0, used = 0;
         std::size_t off = 0;

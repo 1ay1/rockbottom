@@ -152,7 +152,7 @@ struct Ntdll {
 inline bool query_system_info(ULONG cls, std::vector<std::byte>& buf) {
     const auto qsi = Ntdll::get().query_system;
     if (!qsi) return false;
-    if (buf.size() < 64 * 1024) buf.resize(256 * 1024);
+    if (buf.empty()) buf.resize(64 * 1024);
     for (int attempt = 0; attempt < 8; ++attempt) {
         ULONG need = 0;
         const NTSTATUS_ st = qsi(cls, buf.data(), static_cast<ULONG>(buf.size()), &need);
@@ -254,6 +254,13 @@ static_assert(sizeof(SysCpuPerf) == 48, "SYSTEM_PROCESSOR_PERFORMANCE_INFORMATIO
 // read only its leading cumulative counters, by offset, from a buffer large
 // enough for every version. All are 32-bit page/event counts that wrap, so
 // deltas are taken in uint32 arithmetic.
+// One network adapter worth polling (see net.cpp).
+struct NetRow {
+    std::uint64_t luid = 0;
+    std::string   name;
+    std::string   ip4;
+};
+
 struct SysPerfCounters {
     std::uint32_t page_faults = 0;   // PageFaultCount
     std::uint32_t page_reads = 0;    // PageReadCount        (pages read from disk)
@@ -335,6 +342,22 @@ struct Sampler::WinState {
 
     // ── memory ──
     win::SysPerfCounters perf_prev;
+    std::vector<std::byte> pagefile_buf;                // SystemPageFileInformation, kept
+    // GetPerformanceInfo costs ~0.3 ms (it counts every process's handles);
+    // the two figures it gives (file cache, non-paged pool) drift, so they
+    // are refreshed every few seconds rather than every tick.
+    std::uint64_t cached_bytes = 0, wired_bytes = 0;
+    std::chrono::steady_clock::time_point perf_info_at{};
+
+    // ── network ──
+    // GetIfTable2 asks the driver about every row (~40 here: filters, virtual
+    // adapters, tunnels) for ~1.8 ms; one live adapter by GetIfEntry2 is
+    // ~0.2 ms. So the live set is listed only when Windows says an interface
+    // or address changed (or every 30 s), and the counters are polled per row.
+    std::vector<win::NetRow> net_rows;
+    std::chrono::steady_clock::time_point net_listed_at{};
+    struct NetWatch;                                    // change notifications, see net.cpp
+    std::unique_ptr<NetWatch, void (*)(NetWatch*)> net_watch{nullptr, nullptr};
 
     // ── physical drives (IOCTL_DISK_PERFORMANCE) ──
     struct Drive {

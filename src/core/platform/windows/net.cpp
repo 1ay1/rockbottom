@@ -14,10 +14,38 @@
 #include <netioapi.h>
 
 #include <algorithm>
+#include <atomic>
 #include <cstdio>
 #include <set>
 
 namespace rockbottom {
+
+// Interface and address change notifications: the callbacks (on a system
+// thread pool) only raise a flag; the sampler re-lists on its next tick.
+struct Sampler::WinState::NetWatch {
+    std::atomic<bool> changed{true};
+    HANDLE iface = nullptr, addr = nullptr;
+
+    static void CALLBACK on_iface(PVOID ctx, PMIB_IPINTERFACE_ROW, MIB_NOTIFICATION_TYPE) {
+        static_cast<NetWatch*>(ctx)->changed.store(true, std::memory_order_relaxed);
+    }
+    static void CALLBACK on_addr(PVOID ctx, PMIB_UNICASTIPADDRESS_ROW, MIB_NOTIFICATION_TYPE) {
+        static_cast<NetWatch*>(ctx)->changed.store(true, std::memory_order_relaxed);
+    }
+    NetWatch() {
+        if (::NotifyIpInterfaceChange(AF_UNSPEC, &on_iface, this, FALSE, &iface) != NO_ERROR) iface = nullptr;
+        if (::NotifyUnicastIpAddressChange(AF_INET, &on_addr, this, FALSE, &addr) != NO_ERROR) addr = nullptr;
+    }
+    // CancelMibChangeNotify2 waits for a callback in flight, so `this`
+    // outlives every use of it.
+    ~NetWatch() {
+        if (iface) ::CancelMibChangeNotify2(iface);
+        if (addr) ::CancelMibChangeNotify2(addr);
+    }
+    NetWatch(const NetWatch&) = delete;
+    NetWatch& operator=(const NetWatch&) = delete;
+    [[nodiscard]] bool watching() const { return iface && addr; }
+};
 
 namespace {
 
@@ -28,13 +56,14 @@ std::string ip4_string(const IN_ADDR& a) {
     return buf;
 }
 
-}  // namespace
-
-void Sampler::sample_net(std::vector<NetIface>& nets, double dt) {
+// The adapters worth polling: not NDIS filter rows (they duplicate their
+// parent's traffic), not rows that never moved a byte, one per name, each
+// with its first IPv4.
+std::vector<win::NetRow> list_live_rows() {
+    std::vector<win::NetRow> rows;
     MIB_IF_TABLE2* table = nullptr;
-    if (::GetIfTable2(&table) != NO_ERROR || !table) return;
+    if (::GetIfTable2(&table) != NO_ERROR || !table) return rows;
 
-    // First IPv4 per interface LUID.
     std::unordered_map<std::uint64_t, std::string> ip_of;
     MIB_UNICASTIPADDRESS_TABLE* ips = nullptr;
     if (::GetUnicastIpAddressTable(AF_INET, &ips) == NO_ERROR && ips) {
@@ -49,11 +78,50 @@ void Sampler::sample_net(std::vector<NetIface>& nets, double dt) {
     for (ULONG i = 0; i < table->NumEntries; ++i) {
         const MIB_IF_ROW2& r = table->Table[i];
         if (r.InterfaceAndOperStatusFlags.FilterInterface) continue;
-        const std::uint64_t rx = r.InOctets, tx = r.OutOctets;
-        if (rx == 0 && tx == 0) continue;
+        if (r.InOctets == 0 && r.OutOctets == 0) continue;
         std::string name = sys::sanitize_display(win::narrow(r.Alias));
         if (name.empty()) name = sys::sanitize_display(win::narrow(r.Description));
         if (name.empty() || !seen.insert(name).second) continue;
+        win::NetRow row;
+        row.luid = r.InterfaceLuid.Value;
+        row.name = std::move(name);
+        if (auto it = ip_of.find(row.luid); it != ip_of.end()) row.ip4 = it->second;
+        rows.push_back(std::move(row));
+    }
+    ::FreeMibTable(table);
+    return rows;
+}
+
+}  // namespace
+
+void Sampler::sample_net(std::vector<NetIface>& nets, double dt) {
+    WinState& ws = *win_;
+    if (!ws.net_watch)
+        ws.net_watch = {new WinState::NetWatch{}, [](WinState::NetWatch* w) { delete w; }};
+    WinState::NetWatch& watch = *ws.net_watch;
+
+    // Re-list when Windows reported a change, every 30 s regardless (an idle
+    // adapter that starts carrying traffic raises no event), and every 5 s if
+    // the notifications couldn't be registered.
+    const auto now = std::chrono::steady_clock::now();
+    const auto every = watch.watching() ? std::chrono::seconds(30) : std::chrono::seconds(5);
+    if (watch.changed.exchange(false, std::memory_order_relaxed) || ws.net_rows.empty() ||
+        now - ws.net_listed_at >= every) {
+        ws.net_rows = list_live_rows();
+        ws.net_listed_at = now;
+    }
+
+    std::set<std::string> seen;
+    for (const win::NetRow& row : ws.net_rows) {
+        MIB_IF_ROW2 r{};
+        r.InterfaceLuid.Value = row.luid;
+        if (::GetIfEntry2(&r) != NO_ERROR) {   // gone: list again next tick
+            watch.changed.store(true, std::memory_order_relaxed);
+            continue;
+        }
+        const std::uint64_t rx = r.InOctets, tx = r.OutOctets;
+        const std::string& name = row.name;
+        seen.insert(name);
 
         NetIface& iface = net_hist_[name];
         iface.name = name;
@@ -71,8 +139,7 @@ void Sampler::sample_net(std::vector<NetIface>& nets, double dt) {
                           a[0], a[1], a[2], a[3], a[4], a[5]);
             iface.mac = mac;
         }
-        if (auto it = ip_of.find(r.InterfaceLuid.Value); it != ip_of.end()) iface.ip4 = it->second;
-        else iface.ip4.clear();
+        iface.ip4 = row.ip4;
 
         const bool have_prev = !first_ && prev_net_.count(name) && dt > 0;
         auto [prx, ptx] = have_prev ? prev_net_[name] : std::pair{rx, tx};
@@ -99,7 +166,6 @@ void Sampler::sample_net(std::vector<NetIface>& nets, double dt) {
                         static_cast<float>(iface.rx.per_sec), static_cast<float>(iface.tx.per_sec));
         nets.push_back(iface);
     }
-    ::FreeMibTable(table);
 
     // Drop state for adapters that vanished (VPN torn down, USB NIC pulled).
     for (auto it = net_hist_.begin(); it != net_hist_.end(); ) {
