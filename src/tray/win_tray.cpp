@@ -11,8 +11,13 @@
 //            machine is in trouble).
 //   click    opens rb in the user's default terminal, or brings the window
 //            it opened before back to the front instead of stacking copies.
-//   menu     live readings, "Notify when critical", "Start with Windows",
-//            Exit. Follows the system's dark mode.
+//   menu     live CPU/load, memory, GPU, network and disk; the busiest
+//            processes (and a Memory hogs submenu), each with End task,
+//            Open file location and Copy command line; the icon style;
+//            "Notify when critical", "Start with Windows", Exit. Follows
+//            the system's dark mode.
+//   styles   CPU history + memory gauge, CPU % as a number, or CPU / memory
+//            / GPU meters (remembered in HKCU\Software\rockbottom).
 //   alerts   one notification when the verdict has been Critical for three
 //            samples in a row, then silence until the machine calms down
 //            (and at most one per 10 minutes). Clicking it opens rb.
@@ -76,7 +81,11 @@ constexpr UINT     kIconId    = 1;
 constexpr UINT_PTR kTimerId   = 1;
 constexpr UINT     kSampleMs  = 2000;
 
-enum : UINT { kCmdOpen = 100, kCmdAlerts, kCmdAutostart, kCmdExit };
+enum : UINT { kCmdOpen = 100, kCmdAlerts, kCmdAutostart, kCmdExit,
+              kCmdStyleGraph, kCmdStyleNumber, kCmdStyleMeters,
+              kCmdProcBase = 1000 };   // + index * 4 + ProcAction
+enum ProcAction : UINT { kActEnd = 0, kActLocate = 1, kActCopy = 2 };
+constexpr wchar_t kStylePref[] = L"TrayIconStyle";
 
 // ── strings ─────────────────────────────────────────────────────────────────
 
@@ -139,6 +148,17 @@ bool read_pref(const wchar_t* name, bool fallback) {
     if (::RegGetValueW(HKEY_CURRENT_USER, kPrefsKey, name, RRF_RT_REG_DWORD, nullptr, &v, &sz) != ERROR_SUCCESS)
         return fallback;
     return v != 0;
+}
+
+DWORD read_dword(const wchar_t* name, DWORD fallback) {
+    DWORD v = 0, sz = sizeof v;
+    if (::RegGetValueW(HKEY_CURRENT_USER, kPrefsKey, name, RRF_RT_REG_DWORD, nullptr, &v, &sz) != ERROR_SUCCESS)
+        return fallback;
+    return v;
+}
+
+void write_dword(const wchar_t* name, DWORD v) {
+    ::RegSetKeyValueW(HKEY_CURRENT_USER, kPrefsKey, name, REG_DWORD, &v, sizeof v);
 }
 
 void write_pref(const wchar_t* name, bool on) {
@@ -291,13 +311,63 @@ double rrect_cover(int x, int y, double x0, double y0, double x1, double y1, dou
     return std::clamp(0.5 - (outside + inside - r), 0.0, 1.0);
 }
 
+enum class IconStyle : DWORD { Graph = 0, Number = 1, Meters = 2 };
+
 struct IconInput {
     const float* cpu = nullptr;   // history, oldest first
     int          cpu_len = 0;
+    double       cpu_now = 0;     // current busy fraction
     double       ram = 0;         // used fraction
+    double       gpu = -1;        // busy fraction, <0 = no GPU reading
     Health       level = Health::Calm;
     bool         light = false;
+    IconStyle    style = IconStyle::Graph;
 };
+
+// Coverage mask (0..255 per pixel) of `s` drawn centred in an n x n square,
+// in the largest bold Segoe UI that fits. GDI renders grayscale-antialiased
+// white-on-black into a DIB; the green channel is the coverage. (No
+// ClearType: sub-pixel colour fringes would turn into coloured alpha.)
+std::vector<std::uint8_t> text_mask(int n, RECT box, const std::wstring& s) {
+    const int box_w = box.right - box.left, box_h = box.bottom - box.top;
+    std::vector<std::uint8_t> out(static_cast<std::size_t>(n) * static_cast<std::size_t>(n), 0);
+    BITMAPINFO bi{};
+    bi.bmiHeader.biSize = sizeof bi.bmiHeader;
+    bi.bmiHeader.biWidth = n;
+    bi.bmiHeader.biHeight = -n;
+    bi.bmiHeader.biPlanes = 1;
+    bi.bmiHeader.biBitCount = 32;
+    bi.bmiHeader.biCompression = BI_RGB;
+    HDC dc = ::CreateCompatibleDC(nullptr);
+    if (!dc) return out;
+    void* bits = nullptr;
+    HBITMAP bm = ::CreateDIBSection(dc, &bi, DIB_RGB_COLORS, &bits, nullptr, 0);
+    if (!bm || !bits) { ::DeleteDC(dc); return out; }
+    HGDIOBJ old_bm = ::SelectObject(dc, bm);
+    ::SetBkMode(dc, TRANSPARENT);
+    ::SetTextColor(dc, RGB(255, 255, 255));
+    HFONT font = nullptr;
+    for (int px = box_h + box_h / 4; px >= 6; --px) {   // digits sit below the em box: start big
+        if (font) ::DeleteObject(font);
+        font = ::CreateFontW(-px, 0, 0, 0, FW_BOLD, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_TT_PRECIS,
+                             CLIP_DEFAULT_PRECIS, ANTIALIASED_QUALITY, DEFAULT_PITCH, L"Segoe UI");
+        ::SelectObject(dc, font);
+        SIZE ext{};
+        TEXTMETRICW tm{};
+        ::GetTextExtentPoint32W(dc, s.c_str(), static_cast<int>(s.size()), &ext);
+        ::GetTextMetricsW(dc, &tm);
+        if (ext.cx <= box_w && tm.tmAscent - tm.tmInternalLeading <= box_h) break;
+    }
+    ::DrawTextW(dc, s.c_str(), -1, &box, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+    ::GdiFlush();
+    const auto* px = static_cast<const std::uint32_t*>(bits);
+    for (std::size_t i = 0; i < out.size(); ++i) out[i] = static_cast<std::uint8_t>((px[i] >> 8) & 0xff);
+    ::SelectObject(dc, old_bm);
+    if (font) ::DeleteObject(font);
+    ::DeleteObject(bm);
+    ::DeleteDC(dc);
+    return out;
+}
 
 HICON draw_icon(int n, const IconInput& in) {
     const Palette& pal = in.light ? kLight : kDark;
@@ -317,14 +387,12 @@ HICON draw_icon(int n, const IconInput& in) {
             cv.blend(x, y, edge, outer - inner);
         }
 
-    // Layout: [pad | cpu chart | gap | ram bar | pad], inside the border.
     const int pad = static_cast<int>(bw) + std::max(1, n / 16);
     const int ram_w = std::max(2, n / 8);
     const int gap = std::max(1, n / 16);
     const int top = pad, bottom = n - pad;            // [top, bottom)
     const int h = bottom - top;
-    const int chart_x0 = pad, chart_x1 = n - pad - ram_w - gap;
-    const int ram_x0 = chart_x1 + gap, ram_x1 = ram_x0 + ram_w;
+    const Rgb gpu_c = in.light ? Rgb{0x1b, 0x7c, 0x83} : Rgb{0x39, 0xc5, 0xcf};
 
     // A vertical bar filled to `v` (0..1) from the bottom, anti-aliased top.
     auto bar = [&](int x0, int x1, double v, Rgb c, double body, double cap) {
@@ -341,23 +409,65 @@ HICON draw_icon(int n, const IconInput& in) {
         }
     };
 
-    // CPU: newest sample at the right edge; each sample is `col` px wide so
-    // the icon covers the same time span at every DPI.
-    const int col = std::max(1, n / 16);
-    const int cols = std::max(0, (chart_x1 - chart_x0) / col);
-    for (int i = 0; i < cols; ++i) {
-        const int j = in.cpu_len - cols + i;
-        if (j < 0) continue;
-        double v = in.cpu[j];
-        if (v > 0.01) v = std::max(v, 1.0 / h);   // a busy-but-low core still shows
-        const int x1 = chart_x1 - (cols - 1 - i) * col;
-        bar(x1 - col, x1, v, lvl, 0.62, 1.0);
-    }
+    auto gauge = [&](int x0, int x1, double v, Rgb c) {   // track, then fill
+        for (int x = x0; x < x1; ++x)
+            for (int y = top; y < bottom; ++y) cv.blend(x, y, pal.track, 1.0);
+        bar(x0, x1, v, c, 1.0, 1.0);
+    };
 
-    // RAM gauge: track, then fill.
-    for (int x = ram_x0; x < ram_x1; ++x)
-        for (int y = top; y < bottom; ++y) cv.blend(x, y, pal.track, 1.0);
-    bar(ram_x0, ram_x1, in.ram, pal.ram, 1.0, 1.0);
+    switch (in.style) {
+    case IconStyle::Graph: {
+        // [pad | cpu chart | gap | ram bar | pad]. Newest sample at the right
+        // edge; each sample is `col` px wide so the icon covers the same time
+        // span at every DPI.
+        const int chart_x0 = pad, chart_x1 = n - pad - ram_w - gap;
+        const int col = std::max(1, n / 16);
+        const int cols = std::max(0, (chart_x1 - chart_x0) / col);
+        for (int i = 0; i < cols; ++i) {
+            const int j = in.cpu_len - cols + i;
+            if (j < 0) continue;
+            double v = in.cpu[j];
+            if (v > 0.01) v = std::max(v, 1.0 / h);   // a busy-but-low core still shows
+            const int x1 = chart_x1 - (cols - 1 - i) * col;
+            bar(x1 - col, x1, v, lvl, 0.62, 1.0);
+        }
+        gauge(chart_x1 + gap, chart_x1 + gap + ram_w, in.ram, pal.ram);
+        break;
+    }
+    case IconStyle::Number: {
+        // CPU % as digits in the verdict colour, a RAM strip underneath.
+        // Two digits max: "100" is unreadable at 16 px, and 99 vs 100 is not
+        // a distinction anyone acts on.
+        const int strip = std::max(2, n / 8);
+        const int v = std::min(99, static_cast<int>(std::lround(std::clamp(in.cpu_now, 0.0, 1.0) * 100)));
+        const int ib = static_cast<int>(bw);
+        const int sy1 = n - ib - std::max(1, n / 32), sy0 = sy1 - strip;
+        const RECT box{ib + 1, ib, n - ib - 1, sy0 - std::max(1, n / 32)};
+        const auto mask = text_mask(n, box, std::to_wstring(v));
+        for (int y = 0; y < n; ++y)
+            for (int x = 0; x < n; ++x) {
+                const std::uint8_t a = mask[static_cast<std::size_t>(y) * static_cast<std::size_t>(n) + static_cast<std::size_t>(x)];
+                if (a) cv.blend(x, y, lvl, a / 255.0);
+            }
+        const int sx0 = pad, sx1 = n - pad;
+        const int fill = sx0 + static_cast<int>(std::lround(std::clamp(in.ram, 0.0, 1.0) * (sx1 - sx0)));
+        for (int y = sy0; y < sy1; ++y)
+            for (int x = sx0; x < sx1; ++x) cv.blend(x, y, x < fill ? pal.ram : pal.track, 1.0);
+        break;
+    }
+    case IconStyle::Meters: {
+        // Three gauges: CPU (verdict colour), RAM, GPU (or two when there's
+        // no GPU reading, so nothing pretends to be a 0% GPU).
+        const int k = in.gpu >= 0 ? 3 : 2;
+        const int span = n - 2 * pad;
+        const int w = (span - (k - 1) * gap) / k;
+        const int x0 = pad + (span - (k * w + (k - 1) * gap)) / 2;
+        gauge(x0, x0 + w, std::max(in.cpu_now, in.cpu_now > 0.01 ? 1.0 / h : 0.0), lvl);
+        gauge(x0 + w + gap, x0 + 2 * w + gap, in.ram, pal.ram);
+        if (k == 3) gauge(x0 + 2 * (w + gap), x0 + 3 * w + 2 * gap, in.gpu, gpu_c);
+        break;
+    }
+    }
 
     // Hand it to the shell: a 32-bpp DIB (alpha honoured) + an all-zero mask.
     BITMAPV5HEADER bi{};
@@ -413,6 +523,17 @@ struct Tray {
     DWORD  child_pid = 0;
     clock_t_::time_point child_started{};
 
+    IconStyle style = IconStyle::Graph;
+
+    // The processes listed in the open menu, frozen when it opened: a click
+    // acts on what the user SAW, identified by (pid, start time).
+    struct MenuProc {
+        int           pid = 0;
+        std::uint64_t start_sec = 0;
+        std::wstring  name, cmd;
+    };
+    std::vector<MenuProc> menu_procs;
+
     ~Tray() {
         if (icon) ::DestroyIcon(icon);
         if (child) ::CloseHandle(child);
@@ -441,10 +562,20 @@ struct Tray {
              + L"  (" + pct(snap.mem.usage().v) + L")";
     }
 
+    std::pair<double, double> net_rates() const {   // rx, tx bytes/s over every interface
+        double rx = 0, tx = 0;
+        for (const NetIface& n : snap.nets) { rx += n.rx.per_sec; tx += n.tx.per_sec; }
+        return {rx, tx};
+    }
+    static std::wstring rate(double bps) { return widen(std::string(humanize_rate(ByteRate{bps}))); }
+
     std::wstring tooltip() const {
         if (!have_snap) return L"rockbottom";
         std::wstring t = L"rockbottom \u00b7 " + std::wstring(health_word(snap.verdict.level));
         t += L"\nCPU " + pct(snap.cpu.total.v) + L" \u00b7 RAM " + pct(snap.mem.usage().v);
+        if (!snap.gpus.empty() && snap.gpus.front().usage_known) t += L" \u00b7 GPU " + pct(snap.gpus.front().usage.v);
+        const auto [rx, tx] = net_rates();
+        t += L"\n\u2193 " + rate(rx) + L"  \u2191 " + rate(tx);
         if (snap.verdict.level >= Health::Stressed && !snap.verdict.headline.empty())
             t += L"\n" + clip(widen(snap.verdict.headline), 60);
         else if (const ProcInfo* p = top_proc(0); p && p->cpu >= 1)
@@ -467,9 +598,12 @@ struct Tray {
         if (have_snap) {
             in.cpu = snap.cpu.total_history.data();
             in.cpu_len = snap.cpu.total_hist_len;
+            in.cpu_now = snap.cpu.total.v;
             in.ram = snap.mem.usage().v;
+            if (!snap.gpus.empty() && snap.gpus.front().usage_known) in.gpu = snap.gpus.front().usage.v;
             in.level = snap.verdict.level;
         }
+        in.style = style;
         in.light = light;
         HICON next = draw_icon(icon_px, in);
         if (!next) return;
@@ -584,32 +718,158 @@ struct Tray {
         ::AllowSetForegroundWindow(pi.dwProcessId);
     }
 
+    // ── process actions ──
+
+    // Is `h` still the process the menu showed? A pid can be reused between
+    // the menu opening and the click; the start time can't.
+    static bool same_process(HANDLE h, std::uint64_t start_sec) {
+        FILETIME c{}, e{}, k{}, u{};
+        if (!::GetProcessTimes(h, &c, &e, &k, &u)) return false;
+        const std::uint64_t ft = (static_cast<std::uint64_t>(c.dwHighDateTime) << 32) | c.dwLowDateTime;
+        const std::uint64_t unix_s = ft > 116444736000000000ull ? (ft - 116444736000000000ull) / 10000000ull : 0;
+        return start_sec == 0 || (unix_s + 1 >= start_sec && unix_s <= start_sec + 1);
+    }
+
+    void end_task(const MenuProc& p) {
+        const std::wstring who = p.name + L" (PID " + std::to_wstring(p.pid) + L")";
+        if (p.pid <= 4) { notify(L"Can't end " + who, L"It's part of Windows.", NIIF_WARNING); return; }
+        const std::wstring q = L"End " + who + L"?\n\nAny unsaved work in it will be lost.";
+        if (::MessageBoxW(hwnd, q.c_str(), L"rockbottom",
+                          MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2 | MB_SETFOREGROUND | MB_TOPMOST) != IDYES)
+            return;
+        HANDLE h = ::OpenProcess(PROCESS_TERMINATE | PROCESS_QUERY_LIMITED_INFORMATION, FALSE,
+                                 static_cast<DWORD>(p.pid));
+        if (!h) {
+            const DWORD err = ::GetLastError();
+            notify(L"Couldn't end " + who,
+                   err == ERROR_ACCESS_DENIED ? L"It belongs to another user or to Windows: "
+                                                L"that needs rb running as administrator."
+                                              : L"It has already exited.",
+                   NIIF_WARNING);
+            return;
+        }
+        std::wstring fail;
+        BOOL critical = FALSE;
+        if (!same_process(h, p.start_sec))
+            fail = L"It already exited (its PID now belongs to another process).";
+        else if (::IsProcessCritical(h, &critical) && critical)
+            fail = L"Windows marks it critical: ending it would crash the system.";
+        else if (!::TerminateProcess(h, 1))
+            fail = L"Windows refused (error " + std::to_wstring(::GetLastError()) + L").";
+        ::CloseHandle(h);
+        if (!fail.empty()) notify(L"Couldn't end " + who, fail, NIIF_WARNING);
+        else sample();   // drop it from the icon and tooltip now, not in 2 s
+    }
+
+    void open_location(const MenuProc& p) {
+        std::wstring path;
+        if (HANDLE h = ::OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, static_cast<DWORD>(p.pid))) {
+            wchar_t buf[MAX_PATH * 4];
+            DWORD len = static_cast<DWORD>(std::size(buf));
+            if (same_process(h, p.start_sec) && ::QueryFullProcessImageNameW(h, 0, buf, &len)) path.assign(buf, len);
+            ::CloseHandle(h);
+        }
+        if (path.empty()) {
+            notify(L"Can't locate " + p.name, L"Windows won't reveal this process's file without administrator rights.",
+                   NIIF_WARNING);
+            return;
+        }
+        const std::wstring args = L"/select,\"" + path + L"\"";
+        ::ShellExecuteW(nullptr, L"open", L"explorer.exe", args.c_str(), nullptr, SW_SHOWNORMAL);
+    }
+
+    void copy_text(const std::wstring& s) {
+        if (!::OpenClipboard(hwnd)) return;
+        ::EmptyClipboard();
+        const std::size_t bytes = (s.size() + 1) * sizeof(wchar_t);
+        if (HGLOBAL g = ::GlobalAlloc(GMEM_MOVEABLE, bytes)) {
+            if (void* dst = ::GlobalLock(g)) {
+                std::memcpy(dst, s.c_str(), bytes);
+                ::GlobalUnlock(g);
+                if (!::SetClipboardData(CF_UNICODETEXT, g)) ::GlobalFree(g);
+            } else {
+                ::GlobalFree(g);
+            }
+        }
+        ::CloseClipboard();
+    }
+
     // ── the menu ──
+
+    // One process row: "name<TAB>figure", opening a submenu of actions.
+    void append_proc(HMENU parent, const ProcInfo& p, const std::wstring& figure) {
+        const UINT idx = static_cast<UINT>(menu_procs.size());
+        menu_procs.push_back({p.pid, p.start_sec, widen(p.name), widen(p.cmd)});
+        HMENU sub = ::CreatePopupMenu();
+        if (!sub) return;
+        const UINT base_id = kCmdProcBase + idx * 4;
+        ::AppendMenuW(sub, MF_STRING, base_id + kActEnd, L"End task");
+        ::AppendMenuW(sub, MF_STRING, base_id + kActLocate, L"Open file location");
+        ::AppendMenuW(sub, MF_STRING, base_id + kActCopy, L"Copy command line");
+        ::AppendMenuW(sub, MF_SEPARATOR, 0, nullptr);
+        const std::wstring meta = L"PID " + std::to_wstring(p.pid) + (p.user.empty() ? L"" : L"  \u00b7  " + widen(p.user));
+        ::AppendMenuW(sub, MF_STRING | MF_GRAYED, 0, menu_text(clip(meta, 48)).c_str());
+        const std::wstring label = menu_text(clip(widen(p.name), 30)) + L"\t" + figure;
+        ::AppendMenuW(parent, MF_POPUP, reinterpret_cast<UINT_PTR>(sub), label.c_str());
+    }
+
     void show_menu(int x, int y) {
         HMENU m = ::CreatePopupMenu();
         if (!m) return;
-        auto info = [&](const std::wstring& s) { ::AppendMenuW(m, MF_STRING | MF_GRAYED, 0, menu_text(s).c_str()); };
+        menu_procs.clear();
+        auto info = [&](const std::wstring& s) { ::AppendMenuW(m, MF_STRING | MF_GRAYED, 0, s.c_str()); };
 
         ::AppendMenuW(m, MF_STRING, kCmdOpen, L"Open rockbottom");
         ::SetMenuDefaultItem(m, kCmdOpen, FALSE);
         if (have_snap) {
             ::AppendMenuW(m, MF_SEPARATOR, 0, nullptr);
             if (snap.verdict.level >= Health::Busy && !snap.verdict.headline.empty())
-                info(clip(widen(snap.verdict.headline), 64));
+                info(menu_text(clip(widen(snap.verdict.headline), 64)));
             wchar_t load[32];
             std::swprintf(load, 32, L"%.2f", snap.cpu.loadavg[0]);
-            info(L"CPU  " + pct(snap.cpu.total.v) + L"    load " + load);
-            info(L"RAM  " + ram_line());
+            info(L"CPU\t" + pct(snap.cpu.total.v) + L"  \u00b7  load " + load);
+            info(L"Memory\t" + ram_line());
             if (!snap.gpus.empty() && snap.gpus.front().usage_known)
-                info(L"GPU  " + pct(snap.gpus.front().usage.v) + L"    " + clip(widen(snap.gpus.front().name), 32));
-            for (std::size_t i = 0; i < 3; ++i) {
+                info(L"GPU\t" + pct(snap.gpus.front().usage.v) + L"  \u00b7  "
+                     + menu_text(clip(widen(snap.gpus.front().name), 28)));
+            const auto [rx, tx] = net_rates();
+            info(L"Network\t\u2193 " + rate(rx) + L"   \u2191 " + rate(tx));
+            info(L"Disk\tread " + rate(snap.disk_io.read.per_sec) + L"   write " + rate(snap.disk_io.write.per_sec));
+
+            // The busiest processes inline (what you'd reach for), the
+            // biggest memory users one level down.
+            bool any = false;
+            for (std::size_t i = 0; i < 4; ++i) {
                 const ProcInfo* p = top_proc(i);
                 if (!p || p->cpu < 1) break;
-                info((i == 0 ? L"Top  " : L"        ") + clip(widen(p->name), 28) + L"  "
-                     + std::to_wstring(std::lround(p->cpu)) + L"% CPU");
+                if (!any) { ::AppendMenuW(m, MF_SEPARATOR, 0, nullptr); any = true; }
+                append_proc(m, *p, std::to_wstring(std::lround(p->cpu)) + L"% CPU");
+            }
+            std::vector<const ProcInfo*> by_mem;
+            const DWORD self = ::GetCurrentProcessId();
+            for (const ProcInfo& p : snap.procs)
+                if (static_cast<DWORD>(p.pid) != self) by_mem.push_back(&p);
+            const std::size_t k = std::min<std::size_t>(6, by_mem.size());
+            std::partial_sort(by_mem.begin(), by_mem.begin() + static_cast<std::ptrdiff_t>(k), by_mem.end(),
+                              [](const ProcInfo* a, const ProcInfo* b) { return a->rss.value > b->rss.value; });
+            if (k > 0) {
+                if (!any) ::AppendMenuW(m, MF_SEPARATOR, 0, nullptr);
+                if (HMENU mem = ::CreatePopupMenu()) {
+                    for (std::size_t i = 0; i < k; ++i)
+                        append_proc(mem, *by_mem[i], widen(humanize_bytes(by_mem[i]->rss)));
+                    ::AppendMenuW(m, MF_POPUP, reinterpret_cast<UINT_PTR>(mem), L"Memory hogs");
+                }
             }
         }
         ::AppendMenuW(m, MF_SEPARATOR, 0, nullptr);
+        if (HMENU st = ::CreatePopupMenu()) {
+            ::AppendMenuW(st, MF_STRING, kCmdStyleGraph, L"CPU history + memory");
+            ::AppendMenuW(st, MF_STRING, kCmdStyleNumber, L"CPU % as a number");
+            ::AppendMenuW(st, MF_STRING, kCmdStyleMeters, L"CPU, memory and GPU meters");
+            ::CheckMenuRadioItem(st, kCmdStyleGraph, kCmdStyleMeters,
+                                 kCmdStyleGraph + static_cast<UINT>(style), MF_BYCOMMAND);
+            ::AppendMenuW(m, MF_POPUP, reinterpret_cast<UINT_PTR>(st), L"Icon");
+        }
         ::AppendMenuW(m, MF_STRING | (alerts ? MF_CHECKED : 0), kCmdAlerts, L"Notify when critical");
         ::AppendMenuW(m, MF_STRING | (autostart_enabled() ? MF_CHECKED : 0), kCmdAutostart, L"Start with Windows");
         ::AppendMenuW(m, MF_SEPARATOR, 0, nullptr);
@@ -626,13 +886,30 @@ struct Tray {
 
         switch (cmd) {
             case kCmdOpen: open_tui(); break;
+            case kCmdStyleGraph:
+            case kCmdStyleNumber:
+            case kCmdStyleMeters:
+                style = static_cast<IconStyle>(cmd - kCmdStyleGraph);
+                write_dword(kStylePref, static_cast<DWORD>(style));
+                refresh_icon();
+                break;
             case kCmdAlerts:
                 alerts = !alerts;
                 write_pref(kAlertsPref, alerts);
                 break;
             case kCmdAutostart: set_autostart(exe, !autostart_enabled()); break;
             case kCmdExit: ::DestroyWindow(hwnd); break;
-            default: break;
+            default:
+                if (cmd >= kCmdProcBase) {
+                    const UINT idx = (cmd - kCmdProcBase) / 4, act = (cmd - kCmdProcBase) % 4;
+                    if (idx < menu_procs.size()) {
+                        const MenuProc p = menu_procs[idx];
+                        if (act == kActEnd) end_task(p);
+                        else if (act == kActLocate) open_location(p);
+                        else if (act == kActCopy) copy_text(p.cmd.empty() ? p.name : p.cmd);
+                    }
+                }
+                break;
         }
     }
 };
@@ -747,6 +1024,7 @@ int host(bool announce) {
     auto tray = std::make_unique<Tray>();
     tray->exe = exe_path();
     tray->alerts = read_pref(kAlertsPref, true);
+    tray->style = static_cast<IconStyle>(std::min<DWORD>(read_dword(kStylePref, 0), 2));
     // A stale sign-in entry (rb moved or reinstalled elsewhere) is repointed
     // at this binary rather than left launching nothing.
     if (const std::wstring run = read_run_value(); !run.empty() && run != autostart_command(tray->exe))
