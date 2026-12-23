@@ -12,7 +12,7 @@
 
 #include "../../core/os_terms.hpp"
 #include "../theme.hpp"
-#include "../state.hpp"
+#include "../../model/state.hpp"
 #include "hit_ids.hpp"
 #include "panel.hpp"
 #include "detail/common.hpp"

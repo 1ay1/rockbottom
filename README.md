@@ -168,6 +168,58 @@ and Windows Terminal collections, and more. Press `T` and type. The picker docks
 beside the live screen, so you judge a theme on the real process table (below
 about 108 columns it's a centred card instead). rb remembers your choice.
 
+## In a window
+
+`rb-gui` is the same monitor in a GPU-drawn window: the same collectors, the
+same verdict, drawn by [mayag](https://github.com/1ay1/mayag) instead of the
+terminal. It builds next to `rb` on macOS (Metal) and Windows (Direct3D 11);
+on Linux configure with `-DRB_GUI=ON`. It isn't in the release downloads yet.
+
+- **Overview** has the dials, the last hour (point at a spike to see which apps
+  caused it), every app as a tile, and network and disk traffic.
+- **Apps** gives the tiles the whole page, by CPU or by memory.
+- **Processes** is the table with the same filter language as the terminal, sort
+  by any column, and a tree view.
+- **Network** and **Hardware** show each interface, each core over time, memory,
+  GPU, storage and the hottest sensors.
+
+Click a process or a tile for its details and to end, force kill or pause it.
+Keys: `1`–`5` pages, `/` filter, `↑↓` select, `c m i n` sort, `t` tree, `T`
+light or dark, `x` end, `K` kill, `space` pause.
+
+## macOS menu bar
+
+`rb --tray` puts rb in the menu bar. It's opt-in, and the same single binary.
+
+- **Live icon.** Four styles: CPU history with a memory gauge, CPU and memory
+  as numbers, CPU / memory / GPU meters, or network speed. It follows the menu
+  bar's own colour and only turns orange or red when the verdict says something
+  is wrong.
+- **Click** for the panel: the verdict in one sentence, CPU history with a bar
+  per core (efficiency cores in teal), memory with the kernel's own pressure
+  level and swap, GPU, network, disk space and I/O, and battery with the watts
+  flowing in or out.
+- **What just happened?** The CPU graph covers a minute or, with **1h**, the
+  last hour. Point at a spike to see when it was and which apps caused it. The
+  busiest moment is named without asking. The hour is kept in memory only.
+- **What used my battery?** After two minutes unplugged, the battery card names
+  the apps behind the drain since then, from the kernel's own per-process energy
+  counters (Apple silicon, macOS 13 or later). That covers their CPU work. The
+  screen, the GPU and system processes are shown together as the rest.
+- **Top apps, not top processes.** Chrome is one row with its helpers added up,
+  and Safari's web pages count as Safari. Rows hold still while the pointer is
+  on them, so a click lands on what you aimed at.
+- **Click an app** to quit it, force quit it, show it in Finder, or open rb
+  filtered to it. Quitting an app lets it ask about unsaved work; anything
+  harsher asks you first. System processes can't be quit from here.
+- **Open rockbottom** brings forward the rb you already have open, or starts one
+  in the terminal you ran `rb --tray` from.
+- **Right-click** for the icon style, **Start at Login** and Quit.
+
+It samples every second with the panel open, every two seconds behind the icon,
+every five in Low Power Mode, and stops while the screen is off. It needs no
+permissions and sends no notifications.
+
 ## Windows
 
 rb on Windows is the same program, speaking Windows. The panes say **page
@@ -332,8 +384,10 @@ background thread.
 | Data | `src/core/metrics.hpp` | the `Snapshot` value types and the `Verdict` |
 | Sampler | `src/core/sampler.*`, `verdict.cpp` | orchestration, deltas between ticks, the diagnosis |
 | Platform | `src/core/platform/<os>/` | `linux/` reads `/proc` and `/sys`; `darwin/` uses mach, sysctl, libproc, IOKit; `windows/` uses NT, Win32, IP Helper, PDH, DXGI |
-| App | `src/ui/app.hpp` | `Model`, `Msg`, `update`, `view` |
-| Widgets | `src/ui/widgets/` | panels, meters, graphs and the detail panes |
+| Model | `src/model/` | what both frontends share: filtering, ordering, the kill plan, apps, the last hour, battery use |
+| Terminal | `src/tui/` | `app.hpp` has `Model`, `Msg`, `update`, `view`; `widgets/` the panels, meters, graphs and detail panes |
+| Window | `src/gui/` | `rb-gui`: the same shape, drawn by mayag |
+| Tray | `src/tray/` | the Windows tray icon and the macOS menu-bar panel |
 
 The program declares the effects it may use and the events it reads, and the
 compiler enforces it: rb's list of effects is empty, so it can't set the

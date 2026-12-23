@@ -12,7 +12,7 @@
 #include <maya/maya.hpp>
 
 #include "../../core/os_terms.hpp"
-#include "../state.hpp"
+#include "../../model/state.hpp"
 #include "../theme.hpp"
 #include "hit_ids.hpp"
 

@@ -347,6 +347,7 @@ private:
 #endif
 
     std::chrono::steady_clock::time_point last_time_{};
+    std::chrono::steady_clock::time_point procs_time_{};   // when processes were last read
     bool                                  first_ = true;
     // Boot epoch (seconds), computed ONCE. time(nullptr) - uptime jitters by
     // up to a second between ticks; recomputing it per sample made every

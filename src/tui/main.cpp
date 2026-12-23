@@ -4,10 +4,10 @@
 #include <maya/host/run.hpp>
 #include <maya/runtime.hpp>   // maya::platform::utf8_args
 
-#include "ui/app.hpp"
-#include "core/config.hpp"
-#include "core/sampler.hpp"
-#include "tray/tray.hpp"
+#include "app.hpp"
+#include "../core/config.hpp"
+#include "../core/sampler.hpp"
+#include "../tray/tray.hpp"
 
 #include <algorithm>
 #include <chrono>
@@ -42,6 +42,13 @@ int main(int argc, char** raw_argv) {
         if (std::strcmp(argv[i], "--tray") == 0) return tray::start();
         if (std::strcmp(argv[i], "--tray-host") == 0) return tray::host();
         if (std::strcmp(argv[i], "--no-tray") == 0) no_tray = true;
+    }
+#elif MAYA_PLATFORM_MACOS
+    // The menu-bar companion bypasses config and the TUI entirely.
+    for (int i = 1; i < argc; ++i) {
+        if (std::strcmp(argv[i], "--tray") == 0) return tray::start();
+        if (std::strcmp(argv[i], "--tray-host") == 0) return tray::host();
+        if (std::strncmp(argv[i], "--tray-render=", 14) == 0) return tray::render(argv[i] + 14);
     }
 #endif
     // --no-config bypasses the persisted file (fresh defaults + flags only).
@@ -79,7 +86,7 @@ int main(int argc, char** raw_argv) {
     }
 
     // Validate the theme name HERE rather than in config.hpp: the palette deck
-    // lives in ui/theme.hpp (a UI-layer header config.hpp deliberately doesn't
+    // lives in tui/theme.hpp (a UI-layer header config.hpp deliberately doesn't
     // pull in). An unknown --theme=NAME is a user typo worth reporting on the
     // spot — the same courtesy --sort= already gets — instead of silently
     // falling back to native and, worse, PERSISTING the bad name on exit. A

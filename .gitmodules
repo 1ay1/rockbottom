@@ -1,3 +1,6 @@
 [submodule "third_party/maya"]
 	path = third_party/maya
 	url = https://github.com/agentty-org/maya.git
+[submodule "third_party/mayag"]
+	path = third_party/mayag
+	url = https://github.com/1ay1/mayag.git

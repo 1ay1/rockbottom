@@ -1,7 +1,7 @@
 // platform/windows/control.cpp — acting on processes: the kill/renice seam.
 //
 // Windows has no signals, so signal_process() maps each catalog signal (see
-// core/signals.hpp and ui/state.hpp) onto the native action that means the
+// core/signals.hpp and model/state.hpp) onto the native action that means the
 // same thing, and refuses the rest with a sentence rather than substituting:
 //
 //   SIGTERM  "ask it to exit": WM_CLOSE to each of its top-level windows —

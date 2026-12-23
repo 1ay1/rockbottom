@@ -5,6 +5,7 @@
 #include "core_temps.hpp"
 #include "platform/common/home_scan.hpp"
 
+#include <algorithm>
 #include <cerrno>
 #include <chrono>
 #include <csignal>
@@ -266,7 +267,14 @@ Snapshot Sampler::sample(SortKey sort, bool fast) {
     // the first paint doesn't wait on walking every process's fd table.
     if (!fast && want_ports_.load(std::memory_order_relaxed) && due(ports_at_, ms(1500))) sample_ports();
     phase("ports");
-    sample_procs(s, sort, dt);
+    // Processes are timed from when THEY were last read, not from the top of
+    // the tick. The collectors above can take a while (the first sensor sweep on
+    // macOS is ~360ms), and with the tick's dt that time would count as CPU
+    // burnt in no time at all: 1000%+ per process on the first real sample.
+    const auto procs_now = std::chrono::steady_clock::now();
+    const double procs_dt = first_ ? 0.0 : std::max(0.001, std::chrono::duration<double>(procs_now - procs_time_).count());
+    procs_time_ = procs_now;
+    sample_procs(s, sort, procs_dt);
     phase("procs");
     // Attach the connection table (collected during the throttled ports scan)
     // and stamp each row with its owning process's name for the UI.

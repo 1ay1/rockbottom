@@ -10,7 +10,7 @@
 #include "../../core/metrics.hpp"
 #include "../../core/os_terms.hpp"
 #include "../theme.hpp"
-#include "../fmt.hpp"
+#include "../../model/fmt.hpp"
 #include "meter.hpp"
 #include "graph.hpp"
 #include "bars.hpp"

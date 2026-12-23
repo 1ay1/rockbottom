@@ -15,7 +15,7 @@
 #include <maya/render/pipeline.hpp>
 
 #include "../src/core/metrics.hpp"
-#include "../src/ui/app.hpp"
+#include "../src/tui/app.hpp"
 
 #include <chrono>
 #include <cstdio>

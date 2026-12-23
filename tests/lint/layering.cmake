@@ -39,6 +39,23 @@ foreach(l IN LISTS lines)
     endif()
 endforeach()
 
+# Inside rb: core and model know no frontend, and the two frontends don't know
+# each other. What they share lives in src/model.
+function(forbid dir pattern why)
+    file(GLOB_RECURSE fs ${ROOT}/src/${dir}/*.cpp ${ROOT}/src/${dir}/*.hpp)
+    foreach(f IN LISTS fs)
+        file(STRINGS ${f} lines REGEX "^[ \t]*#[ \t]*include[ \t]*[<\"]${pattern}")
+        file(RELATIVE_PATH rel ${ROOT} ${f})
+        foreach(l IN LISTS lines)
+            message(SEND_ERROR "${rel}: ${l}\n  ${why}")
+        endforeach()
+    endforeach()
+endfunction()
+forbid(core  "[^>\"]*(tui|gui|tray|model)/" "core knows nothing above it")
+forbid(model "([^>\"]*(tui|gui|tray)/|mayag/)" "model is shared by every frontend")
+forbid(tui   "([^>\"]*gui/|mayag/)" "the terminal frontend doesn't use the window one")
+forbid(gui   "[^>\"]*tui/" "the window frontend doesn't use the terminal one")
+
 if(hits)
     list(JOIN hits "\n  " msg)
     message(FATAL_ERROR

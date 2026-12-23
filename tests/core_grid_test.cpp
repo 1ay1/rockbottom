@@ -39,19 +39,19 @@
 #include <sys/wait.h>
 #endif
 #include "../src/core/platform/common/sys_util.hpp"
-#include "../src/ui/widgets/cpu_panel.hpp"
-#include "../src/ui/widgets/theme_menu.hpp"
-#include "../src/ui/widgets/signal_menu.hpp"
-#include "../src/ui/widgets/detail/cpu.hpp"
-#include "../src/ui/widgets/detail/mem.hpp"
-#include "../src/ui/widgets/detail/net.hpp"
-#include "../src/ui/widgets/detail/disk.hpp"
-#include "../src/ui/widgets/detail/users.hpp"
-#include "../src/ui/widgets/detail.hpp"
-#include "../src/ui/widgets/help.hpp"
-#include "../src/ui/widgets/footer.hpp"
-#include "../src/ui/widgets/verdict.hpp"
-#include "../src/ui/proc_order.hpp"
+#include "../src/tui/widgets/cpu_panel.hpp"
+#include "../src/tui/widgets/theme_menu.hpp"
+#include "../src/tui/widgets/signal_menu.hpp"
+#include "../src/tui/widgets/detail/cpu.hpp"
+#include "../src/tui/widgets/detail/mem.hpp"
+#include "../src/tui/widgets/detail/net.hpp"
+#include "../src/tui/widgets/detail/disk.hpp"
+#include "../src/tui/widgets/detail/users.hpp"
+#include "../src/tui/widgets/detail.hpp"
+#include "../src/tui/widgets/help.hpp"
+#include "../src/tui/widgets/footer.hpp"
+#include "../src/tui/widgets/verdict.hpp"
+#include "../src/model/proc_order.hpp"
 
 #include <cctype>
 #include <optional>

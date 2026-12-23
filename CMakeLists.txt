@@ -91,7 +91,7 @@ if(NOT MSVC AND NOT "cxx_std_26" IN_LIST CMAKE_CXX_COMPILE_FEATURES)
     endif()
     # CMake won't add the flag from CMAKE_CXX_STANDARD it doesn't know about,
     # so add it directly. Applies to our targets; maya::app carries its own.
-    add_compile_options(-std=c++2c)
+    add_compile_options($<$<COMPILE_LANGUAGE:CXX>:-std=c++2c>)
     message(STATUS "rockbottom: CMake ${CMAKE_VERSION} doesn't advertise "
                    "cxx_std_26 — passing -std=c++2c directly.")
 endif()
@@ -272,7 +272,7 @@ elseif(MSVC)
 endif()
 
 add_executable(rockbottom
-    src/main.cpp
+    src/tui/main.cpp
     src/core/sampler.cpp
     src/core/verdict.cpp
     ${RB_PLATFORM_SRC}
@@ -289,6 +289,76 @@ target_include_directories(rockbottom PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
 if(WIN32)
     target_sources(rockbottom PRIVATE src/tray/win_tray.cpp)
     target_link_libraries(rockbottom PRIVATE shell32 gdi32 user32)
+endif()
+
+# macOS: `rb --tray`, the menu-bar extra. The AppKit half is Objective-C with
+# blocks and ARC, which GCC can't compile, so that ONE file goes through Apple's
+# clang and meets the rest of rb at a plain C header (src/tray/mac_ui.h). It is
+# its own library so none of rockbottom's C++/GCC flags reach it.
+#
+# Linking AppKit costs the TUI nothing measurable: it lives in the dyld shared
+# cache (startup within noise, ~0.25 MB more footprint).
+if(CMAKE_SYSTEM_NAME STREQUAL "Darwin")
+    if(NOT DEFINED CMAKE_OBJC_COMPILER AND NOT DEFINED ENV{OBJC})
+        set(CMAKE_OBJC_COMPILER /usr/bin/clang CACHE FILEPATH "Apple clang, for the AppKit half of the tray")
+    endif()
+    enable_language(OBJC)
+    add_library(rb_mac_ui OBJECT src/tray/mac_ui.m)
+    target_compile_options(rb_mac_ui PRIVATE
+        -fobjc-arc -Wall -Wextra -Wno-unused-parameter
+        -mmacosx-version-min=${CMAKE_OSX_DEPLOYMENT_TARGET})
+    if(RB_WERROR)
+        # A newer SDK deprecating something must not break an older checkout.
+        target_compile_options(rb_mac_ui PRIVATE -Werror -Wno-error=deprecated-declarations)
+    endif()
+    target_sources(rockbottom PRIVATE src/tray/mac_tray.cpp $<TARGET_OBJECTS:rb_mac_ui>)
+    target_link_libraries(rockbottom PRIVATE
+        "-framework AppKit" "-framework CoreServices" "-framework CoreGraphics" objc)
+endif()
+
+# ── rb-gui: the same core in a window (src/gui/, drawn by mayag) ──────────
+# A separate executable, so `rb` stays a small console binary with no GPU code
+# in it. mayag is header-only and shares maya's runtime tree: one runtime in
+# the build. On by default where the window backend is native (macOS: Metal,
+# Windows: Direct3D 11); on Linux opt in with -DRB_GUI=ON (needs Wayland/Vulkan).
+set(_rb_gui_default OFF)
+if((WIN32 OR CMAKE_SYSTEM_NAME STREQUAL "Darwin") AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/third_party/mayag/CMakeLists.txt")
+    set(_rb_gui_default ON)
+endif()
+option(RB_GUI "Build rb-gui, the window frontend" ${_rb_gui_default})
+if(RB_GUI)
+    set(MAYAG_JAAL_DIR "${CMAKE_CURRENT_SOURCE_DIR}/third_party/maya/third_party/jaal" CACHE PATH "" FORCE)
+    set(MAYAG_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
+    set(MAYAG_BUILD_TESTS    OFF CACHE BOOL "" FORCE)
+    set(MAYAG_INSTALL        OFF CACHE BOOL "" FORCE)
+    if(WIN32)
+        set(MAYAG_WITH_VULKAN OFF CACHE BOOL "" FORCE)
+    endif()
+    add_subdirectory(third_party/mayag SYSTEM EXCLUDE_FROM_ALL)
+
+    add_executable(rockbottom_gui
+        src/gui/main.cpp
+        src/core/sampler.cpp
+        src/core/verdict.cpp
+        ${RB_PLATFORM_SRC}
+    )
+    target_link_libraries(rockbottom_gui PRIVATE mayag::mayag rb_warnings rb_platform)
+    target_include_directories(rockbottom_gui PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
+    # core/ asks <maya/platform/detect.hpp> which OS this is; nothing of maya links.
+    target_include_directories(rockbottom_gui SYSTEM PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/third_party/maya/include")
+    set_target_properties(rockbottom_gui PROPERTIES CXX_SCAN_FOR_MODULES OFF OUTPUT_NAME rb-gui)
+    if(NOT MSVC AND CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
+        target_link_options(rockbottom_gui PRIVATE -static-libstdc++ -static-libgcc)
+    endif()
+    if(WIN32)
+        target_compile_definitions(rockbottom_gui PRIVATE _CRT_SECURE_NO_WARNINGS)
+        # A window app: no console flashes up. main() stays the entry point.
+        set_target_properties(rockbottom_gui PROPERTIES WIN32_EXECUTABLE ON)
+        if(MSVC)
+            target_compile_options(rockbottom_gui PRIVATE /wd4702)   # raised inside mayag's templates by the optimiser
+            target_link_options(rockbottom_gui PRIVATE /ENTRY:mainCRTStartup)
+        endif()
+    endif()
 endif()
 
 # rockbottom uses zero C++ modules (no `import`, no module units), but CMake >=
@@ -578,6 +648,19 @@ if(BUILD_TESTING)
     set_tests_properties(rb_selfcheck PROPERTIES
         LABELS "integration;collectors"
         TIMEOUT 120)
+
+    # The macOS menu-bar panel, drawn from a real sample into PNGs: covers the
+    # sampler bridge and every drawing path without a click or a visible window.
+    if(CMAKE_SYSTEM_NAME STREQUAL "Darwin")
+        add_test(NAME rb_tray_render COMMAND rockbottom "--tray-render=${CMAKE_CURRENT_BINARY_DIR}")
+        set_tests_properties(rb_tray_render PROPERTIES LABELS "integration;tray" TIMEOUT 60)
+    endif()
+
+    # Every page of rb-gui, laid out and drawn from a real sample, no window.
+    if(TARGET rockbottom_gui)
+        add_test(NAME rb_gui_render COMMAND rockbottom_gui --png "${CMAKE_CURRENT_BINARY_DIR}" --samples 4)
+        set_tests_properties(rb_gui_render PROPERTIES LABELS "integration;gui" TIMEOUT 120)
+    endif()
 
     # rb -> maya -> jaal: rb never names jaal in code or in the build.
     add_test(NAME rb_layering

@@ -45,7 +45,7 @@ struct Config {
     bool        tree = false;          // flat is the default view
     int         refresh_ms = 1000;
     std::string filter;                // startup filter query ("" = none)
-    std::string theme = "native";      // active palette name (see ui/theme.hpp)
+    std::string theme = "native";      // active palette name (see tui/theme.hpp)
     // Recently-used theme NAMES, most recent first. Names rather than deck
     // indices on purpose: an index is only meaningful against one version of
     // maya's registry, so a maya bump that inserts a scheme would silently
@@ -213,6 +213,10 @@ struct Config {
                 "                    starts it whenever it opens): live CPU/RAM, click\n"
                 "                    to open rb, right-click for processes and options\n"
                 "  --no-tray         open rb without starting the tray icon\n"
+#elif MAYA_PLATFORM_MACOS
+                "  --tray            put rb in the menu bar: a live icon, a panel with\n"
+                "                    CPU, memory, GPU, network, disk, battery and the\n"
+                "                    top apps; right-click for options\n"
 #endif
                 "  -h, --help        show this help and exit\n"
                 "  -v, --version     show version and exit\n\n"

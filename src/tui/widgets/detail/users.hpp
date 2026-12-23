@@ -13,7 +13,7 @@
 #pragma once
 
 #include "common.hpp"
-#include "../../user_stats.hpp"
+#include "../../../model/user_stats.hpp"
 
 #include <maya/widget/table.hpp>
 

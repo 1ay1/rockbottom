@@ -10,7 +10,7 @@
 
 #include "../../core/metrics.hpp"
 #include "../theme.hpp"
-#include "../fmt.hpp"
+#include "../../model/fmt.hpp"
 
 #include <algorithm>
 #include <string>

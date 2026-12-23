@@ -17,8 +17,8 @@
 #include <maya/maya.hpp>
 
 #include "../../core/metrics.hpp"
-#include "../fmt.hpp"
-#include "../state.hpp"
+#include "../../model/fmt.hpp"
+#include "../../model/state.hpp"
 #include "../theme.hpp"
 #include "detail_kind.hpp"
 #include "hit_ids.hpp"

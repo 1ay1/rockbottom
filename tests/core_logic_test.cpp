@@ -22,11 +22,16 @@
 #include "../src/core/metrics.hpp"
 #include "../src/core/units.hpp"
 #include "../src/core/sampler.hpp"
-#include "../src/ui/proc_query.hpp"
-#include "../src/ui/proc_order.hpp"
-#include "../src/ui/kill_plan.hpp"
-#include "../src/ui/user_stats.hpp"
+#include "../src/model/proc_query.hpp"
+#include "../src/model/proc_order.hpp"
+#include "../src/model/kill_plan.hpp"
+#include "../src/model/user_stats.hpp"
+#include "../src/model/app_group.hpp"
+#include "../src/model/apps.hpp"
+#include "../src/model/drain.hpp"
+#include "../src/model/hour.hpp"
 
+#include <cmath>
 #include <cstdio>
 #include <set>
 #include <string>
@@ -116,6 +121,143 @@ Snapshot calm_snapshot() {
 Verdict judge_of(const Snapshot& s, double dt = 1.0) {
     static Sampler sampler;   // constructed once; read_static() is not cheap
     return sampler.judge(s, dt);
+}
+
+// ── tray: which app does a process belong to ────────────────────────────────
+
+void test_app_group() {
+    section("tray — grouping processes by app");
+    using namespace rockbottom::tray;
+    auto bundle = [](const char* exe) { return std::string(app_bundle_of(exe)); };
+
+    eq_str(bundle("/Applications/Safari.app/Contents/MacOS/Safari"), "/Applications/Safari.app", "an app's own executable");
+    eq_str(bundle("/Applications/Google Chrome.app/Contents/Frameworks/Google Chrome Framework.framework/"
+                  "Versions/1/Helpers/Google Chrome Helper (GPU).app/Contents/MacOS/Google Chrome Helper (GPU)"),
+           "/Applications/Google Chrome.app", "a nested helper belongs to the outermost app");
+    eq_str(bundle("/usr/bin/ssh"), "", "a plain binary has no app");
+    eq_str(bundle("/Applications/Xcode.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/bin/clang"),
+           "", "a compiler inside Xcode.app is not Xcode");
+    eq_str(bundle("/Applications/Xcode.app/Contents/Developer/Applications/Simulator.app/Contents/MacOS/Simulator"),
+           "/Applications/Xcode.app/Contents/Developer/Applications/Simulator.app", "but Simulator is its own app");
+    eq_str(bundle("/opt/homebrew/Frameworks/Python.framework/Versions/3.13/Resources/Python.app/Contents/MacOS/Python"),
+           "", "python scripts are not one app");
+    eq_str(bundle("/Users/me/my.apple/tool"), "", ".app must end the component");
+    eq_str(bundle(""), "", "an unreadable path has no app");
+
+    const char* clone = "/private/var/folders/x/X/com.google.Chrome.code_sign_clone/code_sign_clone.a/"
+                        "Google Chrome.app.bundle/Contents/MacOS/Google Chrome";
+    check(is_code_sign_clone(clone) && bundle(clone).empty(), "Chrome's clone is spotted, and isn't an app by itself");
+    eq_str(bundle("/Applications/Google Chrome.app/Contents/MacOS/Google Chrome --user-data-dir=/tmp/x.app/y"),
+           "/Applications/Google Chrome.app", "its command line names the real app");
+
+    eq_str(std::string(display_name_of("/Applications/Google Chrome.app")), "Google Chrome", "bundle name");
+    eq_str(std::string(display_name_of("/usr/bin/ssh")), "ssh", "executable name");
+    check(is_xpc_service("/System/Library/Frameworks/WebKit.framework/XPCServices/com.apple.WebKit.WebContent.xpc/"
+                         "Contents/MacOS/com.apple.WebKit.WebContent"), "web content is an XPC service");
+    check(is_physical_interface("en0") && !is_physical_interface("utun3") && !is_physical_interface("bridge100") &&
+          !is_physical_interface("lo0"), "tunnels, bridges and loopback don't count traffic twice");
+}
+
+void test_apps() {
+    section("apps — grouping and treemap");
+    using namespace rockbottom::model;
+    auto proc = [](int pid, const char* name, const char* cmd, double cpu, std::uint64_t mem) {
+        ProcInfo p;
+        p.pid = pid; p.name = name; p.cmd = cmd; p.cpu = cpu; p.rss = Bytes{mem};
+        return p;
+    };
+    const auto apps = group_apps({
+        proc(0, "kernel", "", 500, 1),
+        proc(10, "Google Chrome", "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", 5, 100),
+        proc(11, "Google Chrome Helper", "/Applications/Google Chrome.app/Contents/Frameworks/X.framework/Helper.app/Contents/MacOS/Helper --type=gpu", 40, 50),
+        proc(12, "clang", "clang -c a.c", 90, 10),
+        proc(13, "clang", "clang -c b.c", 80, 10),
+        proc(14, "open", "/usr/bin/open /Applications/Safari.app/", 1, 1),
+    });
+    check(apps.size() == 3, "helpers join their app, same-named processes join, the idle pid is left out");
+    check(apps.size() == 3 && apps[0].name == "Google Chrome" && apps[0].cpu == 45 && apps[0].procs == 2 && apps[0].mem == 150,
+          "an app is the sum of its processes");
+    check(apps.size() == 3 && apps[0].pid == 11 && apps[1].pid == 12, "and points at its heaviest one");
+    check(apps.size() == 3 && apps[2].name == "open", "an .app that is only an argument isn't the program");
+
+    const std::vector<double> v{6, 6, 4, 3, 2, 2, 1};
+    const auto tiles = squarify(v, 600, 400);
+    bool areas = true, inside = true, apart = true;
+    for (std::size_t i = 0; i < tiles.size(); ++i) {
+        const auto& a = tiles[i];
+        const double want = v[i] / 24.0 * 600 * 400;
+        areas &= std::abs(static_cast<double>(a.w) * static_cast<double>(a.h) - want) < want * 0.001;
+        inside &= a.x >= -0.01f && a.y >= -0.01f && a.x + a.w <= 600.1f && a.y + a.h <= 400.1f;
+        for (std::size_t j = i + 1; j < tiles.size(); ++j) {
+            const auto& b = tiles[j];
+            apart &= a.x + a.w <= b.x + 0.1f || b.x + b.w <= a.x + 0.1f || a.y + a.h <= b.y + 0.1f || b.y + b.h <= a.y + 0.1f;
+        }
+    }
+    check(areas, "a tile's area is its share");
+    check(inside && apart, "tiles fill the box without overlapping");
+    check(squarify({}, 10, 10).empty() && squarify({1}, 0, 10)[0].w == 0, "nothing to draw is not a crash");
+}
+
+void test_tray_hour() {
+    section("tray — the last hour");
+    using rockbottom::tray::Hour;
+    constexpr int now = Hour::kSlots - 1;
+    auto near = [](double a, double b) { return a > b - 0.01 && a < b + 0.01; };
+
+    Hour h;
+    check(h.at(now) == nullptr, "nothing recorded yet");
+    // 1500 s starts a slot. Then seven seconds at 20% and seven at 80%.
+    h.add(1500, 1.0, {{"/a", "Quiet", 9000}});
+    check(h.at(now) == nullptr, "the first sample spans no known time, so it isn't recorded");
+    for (int i = 1; i <= 7; ++i) h.add(1500 + i, 0.2, {{"/a", "Quiet", 30}});
+    for (int i = 8; i <= 14; ++i)
+        h.add(1500 + i, 0.8, {{"/a", "Quiet", 30}, {"/b", "Burst", 300}, {"/c", "C", 2}, {"/d", "D", 1}, {"/e", "Idle", 0.1}});
+    const Hour::Slot* s = h.at(now);
+    check(s && near(s->cpu, 0.5), "a slot holds the time-weighted average");
+    check(s && s->napps == 3 && s->apps[0].name == "Burst" && s->apps[1].name == "Quiet" && s->apps[2].name == "C",
+          "and its three busiest apps, biggest first");
+    check(s && near(s->apps[0].cpu, 150), "a burst is averaged over the whole slot");
+
+    // Asleep for two minutes: eight slots on, the seven between are gaps.
+    h.add(1620, 0.5, {{"/a", "Quiet", 50}});
+    s = h.at(now);
+    check(s && near(s->cpu, 0.5) && s->napps == 1, "a new slot starts clean");
+    check(h.at(now - 1) == nullptr && h.at(now - 7) == nullptr, "sleep leaves a gap, not a guess");
+    check(h.at(now - 8) && h.at(now - 8)->apps[0].name == "Burst", "the burst is still there, two minutes back");
+
+    h.add(1500 + 3600, 0.1, {});
+    check(h.at(0) == nullptr && h.at(now) && h.at(now)->napps == 0, "after an hour it is forgotten");
+}
+
+void test_tray_drain() {
+    section("tray — who used the battery");
+    using rockbottom::tray::Drain;
+    auto near = [](double a, double b) { return a > b - 0.001 && a < b + 0.001; };
+
+    Drain d;
+    d.add(100, false, 0, {{"/a", "Plugged", 500}});
+    check(!d.ready() && !d.active(), "nothing to say on mains");
+    d.add(102, true, 10, {{"/a", "Lifetime", 9000}});
+    check(d.active() && d.seconds() == 0, "the sample that spans the unplugging isn't counted");
+
+    // 10 W for 200 s = 2000 J; A takes 3 W, B 1 W, C next to nothing.
+    double t = 102;
+    for (int i = 0; i < 100; ++i) d.add(t += 2, true, 10, {{"/a", "A", 6}, {"/b", "B", 2}, {"/c", "C", 0.01}});
+    auto top = d.top(3);
+    check(d.ready() && near(d.seconds(), 200), "counts time on battery");
+    check(top.size() == 2 && top[0].name == "A" && near(top[0].part, 0.3) && top[1].name == "B" && near(top[1].part, 0.1),
+          "shares are of the whole drain, and crumbs are left out");
+
+    d.add(t += 3600, true, 10, {{"/b", "B", 5000}});
+    check(near(d.seconds(), 200) && near(d.top(1)[0].part, 0.3), "sleep adds neither time nor blame");
+
+    d.add(t += 2, false, 0, {});
+    check(!d.active() && d.ready() && d.top(1).size() == 1, "plugging in keeps the answer");
+    d.add(t += 2, true, 10, {});
+    check(!d.ready() && d.top(1).empty(), "unplugging again starts over");
+
+    for (int i = 0; i < 100; ++i) d.add(t += 2, true, 1, {{"/a", "A", 6}});
+    check(near(d.top(1)[0].part, 1), "a lagging gauge can't put an app over 100%");
 }
 
 // ── units ───────────────────────────────────────────────────────────────────
@@ -1307,6 +1449,10 @@ void test_windows_identity() {
 
 int main() {
     std::printf("\x1b[1mrockbottom core logic tests\x1b[0m\n");
+    test_app_group();
+    test_apps();
+    test_tray_hour();
+    test_tray_drain();
     test_units();
     test_proc_query();
     test_proc_order();

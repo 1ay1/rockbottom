@@ -18,9 +18,9 @@
 
 #include "../../core/metrics.hpp"
 #include "../../core/os_terms.hpp"
-#include "../state.hpp"
+#include "../../model/state.hpp"
 #include "../theme.hpp"
-#include "../fmt.hpp"
+#include "../../model/fmt.hpp"
 #include "hit_ids.hpp"
 #include "meter.hpp"
 #include "panel.hpp"

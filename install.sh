@@ -134,6 +134,16 @@ install -m 0755 "$tmp/$asset" "$prefix/bin/rb"
 configure_path "$prefix/bin"
 echo "Installed rb to $prefix/bin/rb"
 "$prefix/bin/rb" --version
+if [ "$os" = Darwin ]; then
+    # A menu bar item that's already running is still the old version. Only
+    # this user's, and only if there is one: installing never adds an icon.
+    if pkill -U "$(id -u)" -f "^$prefix/bin/rb --tray-host" 2>/dev/null; then
+        sleep 1
+        "$prefix/bin/rb" --tray >/dev/null && echo "Restarted the rb menu bar item."
+    else
+        echo "Tip: rb --tray puts a live system panel in the menu bar."
+    fi
+fi
 case ":${PATH}:" in
     *":$prefix/bin:"*) echo "rb is ready: run rb" ;;
     *) echo "Added $prefix/bin to PATH for future Bash, zsh, fish, and login sh sessions. Open a new terminal, then run: rb" ;;

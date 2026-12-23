@@ -39,7 +39,10 @@ locally before pushing.
 | Collectors | `src/core/platform/<os>/*.cpp` | One file per domain; identical signatures across platforms. |
 | Orchestration | `src/core/sampler.cpp` | Cadence, deltas, caches, threads. OS-agnostic only. |
 | Diagnosis | `src/core/verdict.cpp` | Findings → the headline sentence. |
-| UI | `src/ui/` | Elm architecture over maya. |
+| Model | `src/model/` | Logic every frontend shares. Pure functions over the metrics; no drawing, no maya or mayag views. |
+| Terminal | `src/tui/` | Elm architecture over maya. |
+| Window | `src/gui/` | Elm architecture over mayag. Never includes `src/tui/`. |
+| Tray | `src/tray/` | The Windows tray icon and the macOS menu bar. |
 
 Adding a platform means adding `src/core/platform/<os>/` with the same set of
 `Sampler::sample_*` definitions. CMake globs exactly one directory; core never

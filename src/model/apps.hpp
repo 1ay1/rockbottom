@@ -1,0 +1,105 @@
+#pragma once
+// model/apps.hpp — processes added up into the programs a person knows, and
+// the treemap that shows them. Pure; tests/core_logic_test.cpp pins both.
+
+#include "../core/metrics.hpp"
+#include "app_group.hpp"
+
+#include <algorithm>
+#include <cstddef>
+#include <cstdint>
+#include <string>
+#include <string_view>
+#include <unordered_map>
+#include <vector>
+
+namespace rockbottom::model {
+
+struct AppUse {
+    std::string   key;          // identity: a bundle path, or the process name
+    std::string   name;
+    double        cpu = 0;      // % of one core
+    std::uint64_t mem = 0;      // bytes
+    int           procs = 0;
+    int           pid = 0;      // its heaviest process, for "show me"
+};
+
+// The .app a command line starts in. An .app that only appears as an argument
+// ("open /Applications/X.app/") doesn't count: its path starts after a space.
+inline std::string_view bundle_of_command(std::string_view cmd) {
+    if (!cmd.starts_with('/')) return {};
+    const std::string_view b = tray::app_bundle_of(cmd);
+    return b.find(" /") == std::string_view::npos ? b : std::string_view{};
+}
+
+inline std::vector<AppUse> group_apps(const std::vector<ProcInfo>& procs) {
+    struct Best { std::size_t at; double score; };
+    std::vector<AppUse> out;
+    std::unordered_map<std::string, Best> index;
+    for (const ProcInfo& p : procs) {
+        if (p.pid == 0) continue;
+        const std::string_view bundle = bundle_of_command(p.cmd);
+        std::string key = bundle.empty() ? p.name : std::string(bundle);
+        const std::uint64_t mem = p.footprint.value ? p.footprint.value : p.rss.value;
+        const double score = p.cpu + static_cast<double>(mem) / 1e9;
+        auto [it, fresh] = index.try_emplace(std::move(key), Best{out.size(), -1.0});
+        if (fresh) {
+            AppUse a;
+            a.key = it->first;
+            a.name = bundle.empty() ? p.name : std::string(tray::display_name_of(bundle));
+            out.push_back(std::move(a));
+        }
+        AppUse& a = out[it->second.at];
+        a.cpu += p.cpu;
+        a.mem += mem;
+        ++a.procs;
+        if (score > it->second.score) { it->second.score = score; a.pid = p.pid; }
+    }
+    return out;
+}
+
+struct Tile { float x = 0, y = 0, w = 0, h = 0; };
+
+// Squarified treemap (Bruls, Huizing, van Wijk): rectangles whose areas are
+// proportional to `values`, as close to square as they come. `values` must be
+// positive and sorted, biggest first; tile i belongs to value i.
+inline std::vector<Tile> squarify(const std::vector<double>& values, float width, float height) {
+    std::vector<Tile> out(values.size());
+    double sum = 0;
+    for (const double v : values) sum += v;
+    if (sum <= 0 || width <= 0 || height <= 0) return out;
+    const double scale = static_cast<double>(width) * static_cast<double>(height) / sum;
+
+    double x = 0, y = 0, w = width, h = height;
+    std::size_t i = 0;
+    while (i < values.size()) {
+        const double side = std::min(w, h);
+        // Grow the row while its worst aspect ratio keeps improving.
+        double row = 0, worst = 0;
+        std::size_t end = i;
+        while (end < values.size()) {
+            const double next = row + values[end] * scale;
+            const double big = values[i] * scale, small = values[end] * scale;
+            const double ratio = small <= 0 ? 1e300
+                : std::max(side * side * big / (next * next), next * next / (side * side * small));
+            if (end > i && ratio > worst) break;
+            row = next;
+            worst = ratio;
+            ++end;
+        }
+        const double thick = side > 0 ? row / side : 0;
+        double along = 0;
+        for (std::size_t k = i; k < end; ++k) {
+            const double len = thick > 0 ? values[k] * scale / thick : 0;
+            out[k] = w >= h ? Tile{static_cast<float>(x), static_cast<float>(y + along), static_cast<float>(thick), static_cast<float>(len)}
+                            : Tile{static_cast<float>(x + along), static_cast<float>(y), static_cast<float>(len), static_cast<float>(thick)};
+            along += len;
+        }
+        if (w >= h) { x += thick; w -= thick; }
+        else        { y += thick; h -= thick; }
+        i = end;
+    }
+    return out;
+}
+
+}  // namespace rockbottom::model
