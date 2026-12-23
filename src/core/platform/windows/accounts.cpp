@@ -152,8 +152,10 @@ void Sampler::sample_battery(Battery& b) {
     if (ps.BatteryFlag == 128 || ps.BatteryFlag == 255 || ps.BatteryLifePercent == 255) return;
     b.present = true;
     b.percent = ps.BatteryLifePercent;
-    b.charging = ps.ACLineStatus == 1;   // on mains, as macOS reports it
     b.plug = ps.ACLineStatus == 1 ? "AC" : "";
+    b.charging = (ps.BatteryFlag & 8) != 0 || (ps.ACLineStatus == 1 && ps.BatteryLifePercent >= 100);
+    if (ps.ACLineStatus != 1 && ps.BatteryLifeTime != static_cast<DWORD>(-1))
+        b.minutes_left = static_cast<int>(ps.BatteryLifeTime / 60);
 }
 
 }  // namespace rockbottom

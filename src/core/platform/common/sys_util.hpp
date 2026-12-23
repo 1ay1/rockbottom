@@ -175,6 +175,14 @@ inline std::string trim(std::string s) {
     return a == std::string::npos ? std::string{} : s.substr(a, b - a + 1);
 }
 
+// Kernels cut a process name short (15 bytes on Linux, 31 on macOS). Where the
+// executable's own file name goes on from there, that is the whole name; where
+// it doesn't, the process named itself, and the short name stands.
+inline std::string whole_name(std::string name, std::string_view exe) {
+    if (const auto slash = exe.rfind('/'); slash != std::string_view::npos) exe.remove_prefix(slash + 1);
+    return !name.empty() && exe.size() > name.size() && exe.starts_with(name) ? std::string(exe) : name;
+}
+
 // Make an UNTRUSTED string safe to draw to a terminal. Process names
 // (/proc/<pid>/comm, settable via prctl(PR_SET_NAME)) and command lines
 // (/proc/<pid>/cmdline) are fully attacker-controlled: a hostile or

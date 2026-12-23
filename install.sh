@@ -137,11 +137,22 @@ echo "Installed rb to $prefix/bin/rb"
 if [ "$os" = Darwin ]; then
     # A menu bar item that's already running is still the old version. Only
     # this user's, and only if there is one: installing never adds an icon.
-    if pkill -U "$(id -u)" -f "^$prefix/bin/rb --tray-host" 2>/dev/null; then
+    # Either copy of rb may be the one in the menu bar.
+    tray=
+    pkill -U "$(id -u)" -f "^($prefix/bin/rb|.*/Rockbottom\.app/Contents/MacOS/rockbottom) --tray-host" 2>/dev/null && tray=1
+    # Rockbottom.app is a copy of rb: bring an existing one up to date too.
+    app=
+    for dir in /Applications "$HOME/Applications"; do
+        [ -d "$dir/Rockbottom.app" ] && app=$dir && break
+    done
+    if [ -n "$app" ]; then
+        "$prefix/bin/rb" --install-app="$app" >/dev/null && echo "Updated $app/Rockbottom.app."
+    else
+        echo "Tip: rb --install-app adds Rockbottom to your Applications; rb --tui is the terminal version."
+    fi
+    if [ -n "$tray" ]; then
         sleep 1
         "$prefix/bin/rb" --tray >/dev/null && echo "Restarted the rb menu bar item."
-    else
-        echo "Tip: rb --tray puts a live system panel in the menu bar."
     fi
 fi
 case ":${PATH}:" in

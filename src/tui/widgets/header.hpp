@@ -74,9 +74,9 @@ public:
         Element bat = blank();
         if (snap_.battery.present) {
             const auto& b = snap_.battery;
-            LitColor bc = b.charging ? pal::good : b.percent < 20 ? pal::crit
+            LitColor bc = b.on_mains() ? pal::good : b.percent < 20 ? pal::crit
                      : b.percent < 40 ? pal::warn : pal::label;
-            std::string icon = b.charging ? "\u26a1" : "\u25a0";
+            std::string icon = b.on_mains() ? "\u26a1" : "\u25a0";
             std::string s = "  " + icon + " " + std::to_string(b.percent) + "%";
             if (b.temp_c > 0.0f) {
                 char t[16]; std::snprintf(t, sizeof t, " %.0f\xc2\xb0", b.temp_c);

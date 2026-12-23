@@ -1,5 +1,6 @@
-// main.cpp — entry point: parse CLI flags + config, then hand the App program
-// to the maya runtime (maya draws; jaal runs the loop).
+// tui/main.cpp — rb in a terminal (rb --tui), and every option that prints and
+// leaves: parse CLI flags + config, then hand the App program to the maya
+// runtime (maya draws; jaal runs the loop).
 
 #include <maya/host/run.hpp>
 #include <maya/runtime.hpp>   // maya::platform::utf8_args
@@ -7,7 +8,11 @@
 #include "app.hpp"
 #include "../core/config.hpp"
 #include "../core/sampler.hpp"
+#include "../entry.hpp"
 #include "../tray/tray.hpp"
+#if MAYA_PLATFORM_MACOS
+#include "../mac/launch.hpp"
+#endif
 
 #include <algorithm>
 #include <chrono>
@@ -19,7 +24,7 @@
 #include <thread>
 #include <vector>
 
-int main(int argc, char** raw_argv) {
+int rockbottom::tui_main(int argc, char** raw_argv) {
     using namespace rockbottom;
 
     // Every string rb handles is UTF-8. On Windows the C runtime's argv is in
@@ -49,6 +54,8 @@ int main(int argc, char** raw_argv) {
         if (std::strcmp(argv[i], "--tray") == 0) return tray::start();
         if (std::strcmp(argv[i], "--tray-host") == 0) return tray::host();
         if (std::strncmp(argv[i], "--tray-render=", 14) == 0) return tray::render(argv[i] + 14);
+        if (std::strcmp(argv[i], "--install-app") == 0) return mac::install_app("");
+        if (std::strncmp(argv[i], "--install-app=", 14) == 0) return mac::install_app(argv[i] + 14);
     }
 #endif
     // --no-config bypasses the persisted file (fresh defaults + flags only).
@@ -406,7 +413,7 @@ int main(int argc, char** raw_argv) {
         row("battery", s.battery.present,
             s.battery.present
                 ? std::to_string(s.battery.percent) + "%" +
-                      (s.battery.charging ? " charging" : " on battery")
+                      (s.battery.charging ? " charging" : s.battery.on_mains() ? " plugged in, not charging" : " on battery")
                 : std::string(kNoBattery));
 
         row("wireless", s.wireless.wifi_present || s.wireless.cell_present,

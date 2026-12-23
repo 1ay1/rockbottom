@@ -6,6 +6,7 @@
 #include "../model/drain.hpp"
 #include "../model/hour.hpp"
 #include "mac_ui.h"
+#include "../mac/launch.hpp"
 #include "../core/platform/darwin/mach_util.hpp"   // before any Apple header
 #include "../core/sampler.hpp"
 
@@ -18,6 +19,7 @@
 #include <cstring>
 #include <ctime>
 #include <filesystem>
+#include <mutex>
 #include <string>
 #include <string_view>
 #include <unordered_map>
@@ -133,6 +135,16 @@ std::uint64_t energy_nj(int pid) {
 // gap in the records instead of being cut out of them.
 double clock_sec() { return static_cast<double>(::clock_gettime_nsec_np(CLOCK_MONOTONIC)) / 1e9; }
 
+// The hour is kept by the time of day, so that a window can take it over.
+double wall_sec() { return static_cast<double>(::clock_gettime_nsec_np(CLOCK_REALTIME)) / 1e9; }
+
+std::mutex  g_hour_lock;
+const Hour* g_hour = nullptr;
+std::string pack_hour() {
+    const std::lock_guard hold(g_hour_lock);
+    return g_hour ? g_hour->pack() : std::string{};
+}
+
 class Source {
 public:
     Source() {
@@ -140,22 +152,40 @@ public:
         sampler_.set_want_ports(false);
         sampler_.set_want_accounts(false);
         (void)sampler_.sample(SortKey::Cpu, /*fast=*/true);   // prime the deltas
+        const std::lock_guard hold(g_hour_lock);
+        g_hour = &hour_;   // for good: a Source is never destroyed
     }
 
-    void sample(RbTraySnap& out) {
-        out = RbTraySnap{};
+    void sample(RbTraySnap& to, bool watched, bool full, bool gpu) {
+        // A machine that suddenly got busy, or calm, is worth asking who and why.
+        full = full || watched || jumped_;
+        sampler_.set_gauges_only(!full, gpu);
+        // behind the icon they only decide whether the verdict says "hot"
+        sampler_.set_sensor_period(std::chrono::seconds(watched ? 2 : 30));
         const Snapshot s = sampler_.sample(SortKey::Cpu);
+        const double now = clock_sec();
+        if (at_ > 0) {
+            busy_ += s.cpu.total.v * (now - at_);
+            span_ += now - at_;
+        }
+        at_ = now;
+        if (full) last_ = RbTraySnap{};
+        gauges(s, last_);
+        if (full) {
+            details(s, last_);
+            cpu_then_ = s.cpu.total.v;
+            busy_ = span_ = 0;
+        }
+        jumped_ = !full && std::abs(s.cpu.total.v - cpu_then_) > 0.25;
+        to = last_;
+    }
 
-        out.health = static_cast<int>(s.verdict.level);
-        put(out.headline, s.verdict.headline);
-        put(out.detail, s.verdict.detail);
-        out.uptime_sec = s.uptime_sec;
-
+private:
+    void gauges(const Snapshot& s, RbTraySnap& out) {
         out.cpu = s.cpu.total.v;
         out.cpu_user = s.cpu.user.v;
         out.cpu_sys = s.cpu.system.v;
         out.load1 = s.cpu.loadavg[0];
-        out.cpu_temp_c = s.cpu.temp_c;
         out.cpu_hist_len = copy_tail(out.cpu_hist, s.cpu.total_history, s.cpu.total_hist_len);
         out.ncores = static_cast<int>(std::min<std::size_t>(s.cpu.cores.size(), RB_TRAY_CORES));
         for (int i = 0; i < out.ncores; ++i) {
@@ -184,6 +214,7 @@ public:
             out.gpu_hist_len = copy_tail(out.gpu_hist, g.util_history, g.hist_len);
         }
 
+        out.net_rx = out.net_tx = 0;
         for (const NetIface& n : s.nets) {
             if (!is_physical_interface(n.name)) continue;
             out.net_rx += n.rx.per_sec;
@@ -194,6 +225,14 @@ public:
         out.net_hist_len = static_cast<int>(rx_hist_.size());
         std::copy(rx_hist_.begin(), rx_hist_.end(), out.net_rx_hist);
         std::copy(tx_hist_.begin(), tx_hist_.end(), out.net_tx_hist);
+    }
+
+    void details(const Snapshot& s, RbTraySnap& out) {
+        out.health = static_cast<int>(s.verdict.level);
+        put(out.headline, s.verdict.headline);
+        put(out.detail, s.verdict.detail);
+        out.uptime_sec = s.uptime_sec;
+        out.cpu_temp_c = s.cpu.temp_c;
 
         out.disk_read = s.disk_io.read.per_sec;
         out.disk_write = s.disk_io.write.per_sec;
@@ -209,14 +248,13 @@ public:
 
         out.bat_present = s.battery.present;
         out.bat_percent = s.battery.percent;
-        out.bat_on_ac = s.battery.charging;   // the collector means "on mains"
+        out.bat_on_ac = s.battery.on_mains();
         if (out.bat_present) read_battery_detail(out);
 
         group(s.procs, out);
         blame(s.procs, out);
     }
 
-private:
     struct Owner {
         std::uint64_t start_sec = 0;
         std::string   path;            // the group: an app bundle or executable
@@ -297,6 +335,7 @@ private:
         std::vector<const RbTrayProc*> rows;
         rows.reserve(groups.size());
         for (const auto& [path, g] : groups) rows.push_back(&g.row);
+        out.napps = static_cast<int>(rows.size());
         auto top = [&rows](RbTrayProc* dst, int& len, auto figure, double floor) {
             const std::size_t k = std::min<std::size_t>(RB_TRAY_PROCS, rows.size());
             std::partial_sort(rows.begin(), rows.begin() + static_cast<std::ptrdiff_t>(k), rows.end(),
@@ -315,7 +354,10 @@ private:
         std::vector<Hour::Load> loads;
         loads.reserve(rows.size());
         for (const RbTrayProc* r : rows) loads.push_back({r->path, r->name, r->cpu});
-        hour_.add(clock_sec(), out.cpu, loads);
+        {
+            const std::lock_guard hold(g_hour_lock);
+            hour_.add(wall_sec(), span_ > 0 ? busy_ / span_ : out.cpu, loads);   // over the light ticks too
+        }
         for (int i = 0; i < RB_TRAY_MOMENTS; ++i) {
             RbTrayMoment& m = out.hour[i];
             const Hour::Slot* slot = hour_.at(i);
@@ -365,91 +407,22 @@ private:
     Sampler                        sampler_;
     Hour                           hour_;
     Drain                          drain_;
+    RbTraySnap                     last_{};
+    double                         at_ = 0, busy_ = 0, span_ = 0;   // CPU since the last full sample
+    double                         cpu_then_ = 0;                   // and what it was in that one
+    bool                           jumped_ = false;
     std::vector<float>             rx_hist_, tx_hist_;
     std::unordered_map<int, Owner> owners_;   // a path never changes: look it up once per process
 };
 
 // ── launching ───────────────────────────────────────────────────────────────
 
-std::string home_dir() {
-    if (const char* h = std::getenv("HOME"); h && *h == '/') return h;
-    const passwd* pw = ::getpwuid(::getuid());
-    return pw && pw->pw_dir ? pw->pw_dir : "";
-}
-
-std::string support_dir() {
-    const std::string home = home_dir();
-    if (home.empty()) return {};
-    const std::string dir = home + "/Library/Application Support/rockbottom";
-    std::error_code ec;
-    std::filesystem::create_directories(dir, ec);
-    return std::filesystem::is_directory(dir, ec) ? dir : std::string{};
-}
-
-// This binary's absolute path with a final symlink left alone: Homebrew and
-// friends keep the link stable and move what it points at, and "Start at
-// Login" has to survive an upgrade.
-std::string stable_exe_path() {
-    std::uint32_t len = 0;
-    (void)::_NSGetExecutablePath(nullptr, &len);
-    std::string raw(len, '\0');
-    if (::_NSGetExecutablePath(raw.data(), &len) != 0) return {};
-    raw.resize(std::strlen(raw.c_str()));
-    const std::filesystem::path p(raw);
-    std::error_code ec;
-    const auto dir = std::filesystem::canonical(p.has_parent_path() ? p.parent_path() : ".", ec);
-    return ec ? std::string{} : (dir / p.filename()).string();
-}
-
-// The host holds this lock for its whole life; the kernel drops it if it dies.
-int open_lock(const std::string& dir) {
-    return ::open((dir + "/tray.lock").c_str(), O_RDWR | O_CREAT | O_CLOEXEC, 0600);
-}
-
-bool host_running(const std::string& dir) {
-    const int fd = open_lock(dir);
-    if (fd < 0) return false;
-    const bool held = ::flock(fd, LOCK_SH | LOCK_NB) != 0 && errno == EWOULDBLOCK;
-    ::close(fd);
-    return held;
-}
-
 int spawn_host(const std::string& exe) {
     // Remember the terminal we were started from: rb opens there later. The
     // variable itself is removed, since it would claim we ARE that terminal.
     if (const char* id = std::getenv("__CFBundleIdentifier")) ::setenv("RB_TRAY_TERMINAL", id, 1);
     ::unsetenv("__CFBundleIdentifier");
-
-    posix_spawn_file_actions_t files;
-    posix_spawnattr_t attr;
-    ::posix_spawn_file_actions_init(&files);
-    ::posix_spawnattr_init(&attr);
-    for (int fd = 0; fd < 3; ++fd)
-        ::posix_spawn_file_actions_addopen(&files, fd, "/dev/null", O_RDWR, 0);
-    // Its own session, so closing this terminal doesn't take the tray with it.
-    ::posix_spawnattr_setflags(&attr, POSIX_SPAWN_SETSID | POSIX_SPAWN_CLOEXEC_DEFAULT);
-    std::string arg0 = exe, arg1 = "--tray-host";
-    char* argv[] = {arg0.data(), arg1.data(), nullptr};
-    pid_t pid = 0;
-    const int err = ::posix_spawn(&pid, exe.c_str(), &files, &attr, argv, *::_NSGetEnviron());
-    ::posix_spawnattr_destroy(&attr);
-    ::posix_spawn_file_actions_destroy(&files);
-    return err;
-}
-
-// One environment variable of another of our own processes.
-std::string env_of(int pid, std::string_view name) {
-    int mib[3] = {CTL_KERN, KERN_PROCARGS2, pid};
-    std::size_t len = 0;
-    if (::sysctl(mib, 3, nullptr, &len, nullptr, 0) != 0 || len <= sizeof(int)) return {};
-    std::string buf(len, '\0');
-    if (::sysctl(mib, 3, buf.data(), &len, nullptr, 0) != 0 || len <= sizeof(int)) return {};
-    buf.resize(len);
-    // argc, executable path, padding, argv[], envp[] — all NUL-separated. The
-    // name is specific enough to search for without counting through argv.
-    const std::string key = '\0' + std::string(name) + '=';
-    const std::size_t at = buf.find(key, sizeof(int));
-    return at == std::string::npos ? std::string{} : std::string(buf.c_str() + at + key.size());
+    return mac::spawn_detached(exe, {"--tray-host"});
 }
 
 }  // namespace
@@ -463,12 +436,12 @@ int start() {
         std::fputs("rb: --tray needs a logged-in desktop session (this looks like ssh)\n", stderr);
         return 1;
     }
-    const std::string dir = support_dir(), exe = stable_exe_path();
+    const std::string dir = mac::support_dir(), exe = mac::exe_path();
     if (dir.empty() || exe.empty()) {
         std::fputs("rb: couldn't start the menu bar item (no home directory?)\n", stderr);
         return 1;
     }
-    if (host_running(dir)) {
+    if (mac::lock_holder(mac::kTrayLock)) {
         std::puts("rockbottom is already in the menu bar.");
         return 0;
     }
@@ -483,12 +456,12 @@ int start() {
 
 int host() {
     if (::geteuid() == 0 || !rb_tray_ui_available()) return 1;
-    const std::string dir = support_dir(), exe = stable_exe_path();
+    const std::string dir = mac::support_dir(), exe = mac::exe_path();
     if (dir.empty() || exe.empty()) return 1;
-    const int lock = open_lock(dir);   // held until exit
-    if (lock < 0 || ::flock(lock, LOCK_EX | LOCK_NB) != 0) return 0;
+    if (!mac::hold_lock(mac::kTrayLock)) return 0;   // held until exit
     (void)::chdir("/");   // don't pin the volume we happened to start from
     std::signal(SIGHUP, SIG_IGN);
+    mac::serve_past(&pack_hour);
     const char* terminal = std::getenv("RB_TRAY_TERMINAL");
     return rb_tray_ui_run(exe.c_str(), dir.c_str(), terminal ? terminal : "");
 }
@@ -501,12 +474,15 @@ int render(const char* dir) { return rb_tray_ui_render(dir); }
 
 using namespace rockbottom;
 
-extern "C" void rb_tray_sample(RbTraySnap* out) {
+extern "C" void rb_tray_sample(RbTraySnap* out, bool watched, bool full, bool gpu) {
     // Never destroyed: Quit calls exit() from the main thread while the
     // sampling queue may still be inside it.
     static auto* const source = new tray::Source;
-    source->sample(*out);
+    source->sample(*out, watched, full, gpu);
 }
+
+extern "C" bool rb_tray_open_window(const char* where) { return mac::open_window(where) == 0; }
+extern "C" int rb_tray_window_pid(void) { return mac::lock_holder(mac::kWindowLock); }
 
 extern "C" void rb_tray_format_bytes(uint64_t bytes, char* out, size_t n) {
     tray::put(out, n, humanize_bytes(bytes));
@@ -530,31 +506,4 @@ extern "C" bool rb_tray_kill(int pid, uint64_t start_sec, bool force, char* err,
     const std::string why = signal_process(pid, force ? SIGKILL : SIGTERM);
     tray::put(err, n, why);
     return why.empty();
-}
-
-extern "C" int rb_tray_find_tui(int* ancestors, int max, char* bundle, size_t n) {
-    if (n) bundle[0] = '\0';
-    const std::string me = tray::exe_path_of(::getpid());
-    const int cap = ::proc_listallpids(nullptr, 0);
-    if (me.empty() || cap <= 0) return -1;
-    std::vector<int> pids(static_cast<std::size_t>(cap) + 64);
-    const int got = ::proc_listallpids(pids.data(), static_cast<int>(pids.size() * sizeof(int)));
-    for (int i = 0; i < got; ++i) {
-        const int pid = pids[static_cast<std::size_t>(i)];
-        kinfo_proc k{};
-        // Same binary, on a terminal: a TUI. (The tray host has no terminal.)
-        if (pid == ::getpid() || tray::exe_path_of(pid) != me || !tray::kernel_info(pid, k) ||
-            k.kp_eproc.e_tdev == static_cast<dev_t>(-1))
-            continue;
-        int count = 0;
-        for (int up = k.kp_eproc.e_ppid; up > 1 && count < max; up = k.kp_eproc.e_ppid) {
-            ancestors[count++] = up;
-            if (!tray::kernel_info(up, k)) break;
-        }
-        // iTerm and tmux run shells under a daemon that isn't a child of the
-        // window's app, but the environment still names the app.
-        tray::put(bundle, n, tray::env_of(pid, "__CFBundleIdentifier"));
-        return count;
-    }
-    return -1;
 }

@@ -1,8 +1,8 @@
 # rockbottom
 
-**A terminal system monitor that reads the numbers for you.** One sentence at
-the top says whether your computer is fine and, if it isn't, which process is to
-blame. Linux, macOS and Windows, one binary, MIT.
+**A system monitor that reads the numbers for you.** One sentence at the top
+says whether your computer is fine and, if it isn't, which process is to blame.
+In a window or in the terminal, on Linux, macOS and Windows. One binary, MIT.
 
 <p>
   <a href="https://github.com/1ay1/rockbottom/actions/workflows/ci.yml"><img src="https://github.com/1ay1/rockbottom/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
@@ -48,6 +48,17 @@ so it runs on any Linux kernel of its architecture. On an Intel Mac,
 [build from source](#building). The
 [release page](https://github.com/1ay1/rockbottom/releases/latest) has the
 standalone binaries and checksums for a manual install.
+
+### Window or terminal
+
+`rb` opens the [window](#in-a-window) where there is a screen to put it on, and
+the terminal version where there isn't: over ssh, on a console, or when the
+display server doesn't answer. `rb --tui` is always the terminal version.
+`--sort`, `--filter`, `--tree` and `--theme` work with both. The window is in the
+macOS and Windows builds; on Linux build it in with `-DRB_GUI=ON`, otherwise `rb`
+is the terminal version there.
+
+The next sections describe the terminal version.
 
 ## The verdict
 
@@ -170,38 +181,110 @@ about 108 columns it's a centred card instead). rb remembers your choice.
 
 ## In a window
 
-`rb-gui` is the same monitor in a GPU-drawn window: the same collectors, the
-same verdict, drawn by [mayag](https://github.com/1ay1/mayag) instead of the
-terminal. It builds next to `rb` on macOS (Metal) and Windows (Direct3D 11);
-on Linux configure with `-DRB_GUI=ON`. It isn't in the release downloads yet.
+The same collectors and the same verdict, drawn on the GPU by
+[mayag](https://github.com/1ay1/mayag): Metal on macOS, Direct3D 11 on Windows,
+Vulkan on Linux.
 
-- **Overview** has the dials, the last hour (point at a spike to see which apps
-  caused it), every app as a tile, and network and disk traffic.
+- **Overview** has a dial and trend for CPU, memory, disk, GPU and battery, up to
+  an hour of history (point at a spike to see which apps caused it), every app as
+  a tile, the busiest processes, and network and disk traffic.
 - **Apps** gives the tiles the whole page, by CPU or by memory.
 - **Processes** is the table with the same filter language as the terminal, sort
-  by any column, and a tree view.
-- **Network** and **Hardware** show each interface, each core over time, memory,
-  GPU, storage and the hottest sensors.
+  by any column, a tree you can fold, and a pin to hold one process at the top.
+- **CPU**, **Memory**, **Disks**, **Network**, **Graphics**, **Sensors** and
+  **Users** each open with what the numbers mean in a sentence, then show what
+  the terminal's detail pane does: every core, swap and paging, volumes and drive
+  health, connections and open ports, GPU engines, battery (time left, wear,
+  cycles), who is logged in.
 
-Click a process or a tile for its details and to end, force kill or pause it.
-Keys: `1`–`5` pages, `/` filter, `↑↓` select, `c m i n` sort, `t` tree, `T`
-light or dark, `x` end, `K` kill, `space` pause.
+The sidebar keeps every subject's level in view, whichever page you're on. Point
+at any chart to read what it was at that moment, and how long ago.
+
+**Show all.** No list is cut short without a way to see the rest. **Show all** on
+a card, the `+N` tile among the apps, or `A` on any page opens the whole list:
+every process, app, connection, open port, interface, drive, sensor or user, or
+everything there is to say about this machine. Type to search it, click a column
+to sort, `Enter` to open a row. Processes are searched with the filter language.
+
+The window can be any size from 480×400 up. Smaller, it drops the least useful
+columns first and stacks the cards; larger, text and charts grow with it.
+`Ctrl` (`⌘` on a Mac) with `+` and `-` changes the text size, `0` resets it, and
+it is remembered.
+
+Click a process or a tile and its window opens over the page:
+
+- **Overview**: CPU, memory and disk with their trends and its rank among all the
+  others, what stands out, then threads, open files, start time and command.
+- **Family**: its parents and everything it started, added up. Click one to go there.
+- **Network**: the ports it listens on and who it is talking to.
+- **Control**: priority in five steps, every signal, and its details as text to copy.
+
+End, force kill and pause sit at the bottom, and act on just that process, on it
+and its children, on all of its name, or on the whole app. Right-click for the
+same as a menu, or use the buttons on the row you point at. To deal with several,
+tick them (`Ctrl`/`⌘`-click for one more, `Shift`-click for a range).
+
+Ending always asks first: it lists what goes, how much memory that is, and warns
+when it would take your session or the system down. If a process ignores being
+asked to exit, rb says so after a few seconds and offers to force it.
+
+Keys: `1`–`9` and `0` pages, `/` filter, `↑↓` choose, `Shift` with them to select
+several, `←→` fold or go to the parent, `Enter` open, `x` end, `X` end all of that
+name, `K` kill, `z` pause it, `r` priority and signals, `*` pin, `c m i n p o`
+sort, `R` reverse, `t` tree, `A` show all, `T` themes, `space` freeze the picture,
+`?` for the list. On the other pages the arrows scroll, and `c` and `m` size the
+apps by CPU or memory. `Ctrl`/`⌘` with `V` pastes into any search.
+
+`T` opens the themes beside the page, so you judge one on your own machine's
+numbers: type to search, arrows to try, `Enter` to keep, `Esc` to go back. There
+are 635. Twenty are designed for the window, with their own light behind the
+panels: Northern Lights, Neon, Dusk, Haze, translucent Glass, monochrome
+Terminal, Brutal's outlines and hard shadows, true-black Black. The rest are the
+terminal's 615 schemes (Nord, Dracula, Catppuccin, Gruvbox and so on), charts
+included. rb remembers your choice; `--theme NAME` picks one for a single
+run and `--themes` lists them.
+
+### On a Mac
+
+- **One app.** `rb` opens the window and puts Rockbottom in the menu bar. Close
+  the window (its button, `⌘W` or `⌘Q`) and only the menu-bar item is left: the
+  window's process ends, so it costs nothing until you open it again. **Quit
+  Rockbottom**, in the menu-bar item's menu, ends both.
+- **One window.** `rb` gives the prompt back and the window stays when you close
+  the terminal. Running `rb` again brings that window forward.
+- **Double-click the top** of the window to fill the screen, and again to go
+  back. It follows your Mac's own setting for double-clicked title bars.
+- **`rb --install-app`**, or **Add to Applications** in the Rockbottom menu, makes
+  Rockbottom.app from the binary you have, icon included, so it's in Spotlight
+  and the Dock. The installer updates it along with rb; after building from
+  source, run it again.
+- **The Dock icon is live**: its bars are the last seconds of CPU, and they turn
+  amber or red with the verdict. **Live Dock Icon** in the menu turns that off.
+- **Match the system** in the themes follows light and dark mode.
+- The menu bar has every page and command, the title bar takes the theme's
+  colours, the window opens where you left it, and full screen works.
+- **Open in Terminal**, in the File menu and the menu bar item's own, starts the
+  terminal version in the terminal you last ran `rb` from.
 
 ## macOS menu bar
 
-`rb --tray` puts rb in the menu bar. It's opt-in, and the same single binary.
+It comes with the window and stays when that is closed. `rb --tray` starts it
+without the window, and **Start at Login** does so for you.
 
-- **Live icon.** Four styles: CPU history with a memory gauge, CPU and memory
-  as numbers, CPU / memory / GPU meters, or network speed. It follows the menu
-  bar's own colour and only turns orange or red when the verdict says something
-  is wrong.
-- **Click** for the panel: the verdict in one sentence, CPU history with a bar
-  per core (efficiency cores in teal), memory with the kernel's own pressure
-  level and swap, GPU, network, disk space and I/O, and battery with the watts
-  flowing in or out.
+- **Live icon.** Five styles: the logo's bars as CPU history with a memory gauge,
+  CPU and memory as numbers, CPU / memory / GPU dials, network speed, or just the
+  logo. It follows the menu bar's own colour and only turns orange or red when
+  the verdict says something is wrong.
+- **Click** for the panel, in the window's colours: the verdict, dials for CPU,
+  memory, GPU and disk, CPU history with a bar per core (efficiency cores in
+  teal), memory with the kernel's own pressure level and swap, network and disk
+  traffic, and battery with the watts flowing in or out.
+- **Every part is a way in.** Click a dial or a card for its page in the window,
+  an app for its processes, **Show all** for every app.
 - **What just happened?** The CPU graph covers a minute or, with **1h**, the
   last hour. Point at a spike to see when it was and which apps caused it. The
-  busiest moment is named without asking. The hour is kept in memory only.
+  busiest moment is named without asking. The hour is kept in memory only, and
+  a window you open takes it over, so its timeline doesn't start empty.
 - **What used my battery?** After two minutes unplugged, the battery card names
   the apps behind the drain since then, from the kernel's own per-process energy
   counters (Apple silicon, macOS 13 or later). That covers their CPU work. The
@@ -209,16 +292,18 @@ light or dark, `x` end, `K` kill, `space` pause.
 - **Top apps, not top processes.** Chrome is one row with its helpers added up,
   and Safari's web pages count as Safari. Rows hold still while the pointer is
   on them, so a click lands on what you aimed at.
-- **Click an app** to quit it, force quit it, show it in Finder, or open rb
-  filtered to it. Quitting an app lets it ask about unsaved work; anything
+- **Right-click an app** to quit it, force quit it, show it in Finder or open it
+  in the window. Quitting an app lets it ask about unsaved work; anything
   harsher asks you first. System processes can't be quit from here.
-- **Open rockbottom** brings forward the rb you already have open, or starts one
-  in the terminal you ran `rb --tray` from.
-- **Right-click** for the icon style, **Start at Login** and Quit.
+- **Right-click the icon** for its style, the terminal version, **Start at
+  Login**, and **Quit Rockbottom**.
 
-It samples every second with the panel open, every two seconds behind the icon,
-every five in Low Power Mode, and stops while the screen is off. It needs no
-permissions and sends no notifications.
+Behind the icon it reads the levels the icon shows every two seconds and looks
+at the processes every ten, or at once when the load jumps. With the panel open
+it is all of it, every second. Temperatures, the costliest thing to read, are
+read every 30 s until you open the panel. It slows down in Low Power Mode and
+stops while the screen is off. It needs no permissions and sends no
+notifications.
 
 ## Windows
 
@@ -240,14 +325,15 @@ skips it; `rb --tray` starts only the icon.
   Three styles: a CPU history chart with a memory gauge, CPU % as a number, or
   CPU, memory and GPU meters.
 - **Hover** for health, CPU, RAM, GPU, network and the busiest process.
-- **Click** to open rb in Windows Terminal (or the default terminal you picked
-  in Windows settings). If rb is already open, the click brings that window
-  forward instead of opening a copy.
+- **Click** to open the window, or bring it forward if it is open. **Open in a
+  terminal**, in the menu, starts the terminal version in Windows Terminal (or
+  the default terminal you picked in Windows settings).
 - **Right-click** for live CPU, memory, GPU, network and disk readings, the
   busiest processes and a **Memory hogs** list. Each process has **End task**
   (asks first, checks the PID still belongs to the same process, refuses
   critical processes), **Open file location** and **Copy command line**. The
-  menu also has the icon style and **Start with Windows**.
+  menu also has the icon style, **Start with Windows** and **Quit rockbottom**,
+  which closes the window too.
 - **Quiet.** It never sends notifications. It samples every 2 s, using about
   0.5% of one core and ~25 MB.
 
@@ -384,9 +470,9 @@ background thread.
 | Data | `src/core/metrics.hpp` | the `Snapshot` value types and the `Verdict` |
 | Sampler | `src/core/sampler.*`, `verdict.cpp` | orchestration, deltas between ticks, the diagnosis |
 | Platform | `src/core/platform/<os>/` | `linux/` reads `/proc` and `/sys`; `darwin/` uses mach, sysctl, libproc, IOKit; `windows/` uses NT, Win32, IP Helper, PDH, DXGI |
-| Model | `src/model/` | what both frontends share: filtering, ordering, the kill plan, apps, the last hour, battery use |
+| Model | `src/model/` | what both frontends share: filtering, ordering, the kill plan, apps, the last hour, battery use (and the logo, in `src/brand.hpp`) |
 | Terminal | `src/tui/` | `app.hpp` has `Model`, `Msg`, `update`, `view`; `widgets/` the panels, meters, graphs and detail panes |
-| Window | `src/gui/` | `rb-gui`: the same shape, drawn by mayag |
+| Window | `src/gui/` | the same shape, drawn by mayag |
 | Tray | `src/tray/` | the Windows tray icon and the macOS menu-bar panel |
 
 The program declares the effects it may use and the events it reads, and the

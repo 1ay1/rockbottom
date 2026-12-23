@@ -216,6 +216,11 @@ void Sampler::sample_procs(Snapshot& snap, SortKey sort, double dt) {
         // control bytes so a hostile name can't inject an escape sequence.
         p.name = sys::sanitize_display(
             tai.pbsd.pbi_name[0] ? tai.pbsd.pbi_name : tai.pbsd.pbi_comm);
+        if (p.name.size() >= 30) {   // "Google Chrome Helper (Renderer" and the like
+            char path[PROC_PIDPATHINFO_MAXSIZE] = {};
+            if (::proc_pidpath(pid, path, sizeof path) > 0)
+                p.name = sys::whole_name(std::move(p.name), sys::sanitize_display(path));
+        }
         p.state = state;
         p.threads = std::max(1, threads);
         p.prio = tai.ptinfo.pti_priority;

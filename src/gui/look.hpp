@@ -1,43 +1,74 @@
 #pragma once
-// gui/look.hpp — rb-gui's two themes and the colour each subject keeps on
-// every page: CPU is always blue, memory always violet, and so on.
+// gui/look.hpp — what the window wears.
+//
+// A Look is a mayag theme plus two things a theme doesn't carry: the colours
+// its charts use, and the light behind its panels. look.cpp builds them all:
+// the designed ones first, then every terminal scheme the terminal rb offers.
 
 #include <mayag/mayag.hpp>
+#include <mayag/widget/sheet.hpp>
+
+#include <algorithm>
+#include <string>
+#include <string_view>
+#include <vector>
 
 namespace rockbottom::gui {
 
-[[nodiscard]] inline mayag::Theme look(bool dark) {
-    using namespace mayag;
-    Theme t = make_theme(dark ? rgb<0x6EA8FF> : rgb<0x2563EB>, dark ? Mode::dark : Mode::light);
-    if (dark) {
-        t.background     = rgb<0x090C12>;
-        t.surface        = rgb<0x10141D>;
-        t.surface_raised = rgb<0x181E2A>;
-        t.overlay        = rgb<0x1D2432>;
-        t.border         = rgb<0x202837>;
-        t.text_primary   = rgb<0xE3E8F1>;
-        t.text_secondary = rgb<0x9AA5B8>;
-        t.text_disabled  = rgb<0x5F6B80>;
-        t.success        = rgb<0x5BE38E>;
-        t.warning        = rgb<0xFFD36B>;
-        t.danger         = rgb<0xFF5A78>;
-    } else {
-        t.background = rgb<0xF2F4F8>;
-        t.surface    = rgb<0xFFFFFF>;
-    }
-    t.font_size = 13.0f;
-    return t;
-}
-
+/// One colour per subject, the same subject on every page.
 struct Hues {
     mayag::Color<mayag::Srgb> cpu, mem, gpu, disk, write, rx, tx, eff;
 };
 
-[[nodiscard]] inline Hues hues(const mayag::Theme& t) {
-    using namespace mayag;
-    if (t.mode == Mode::dark)
-        return {rgb<0x6EA8FF>, rgb<0xB98CFF>, rgb<0x5BE38E>, rgb<0x5CD5FF>, rgb<0xFF7AC6>, rgb<0x3FE0C5>, rgb<0xFF9F5A>, rgb<0x3FE0C5>};
-    return {rgb<0x2563EB>, rgb<0x7C3AED>, rgb<0x15803D>, rgb<0x0284C7>, rgb<0xC026A3>, rgb<0x0F766E>, rgb<0xC2570C>, rgb<0x0F766E>};
+struct Look {
+    std::string  id;             // what the settings file and --theme say
+    std::string  name;
+    mayag::Theme theme;
+    Hues         hue;
+    float        light = 0;      // how strongly its backdrop glows, 0: a flat ground
+    bool         designed = false;
+
+    [[nodiscard]] bool dark() const { return theme.mode == mayag::Mode::dark; }
+};
+
+/// Every look: the designed ones, then the schemes by name. The first is the default.
+[[nodiscard]] const std::vector<Look>& all_looks();
+/// The look with this id or name, however it is capitalised, or -1.
+[[nodiscard]] int look_index(std::string_view id);
+/// The same, but near enough will do: "tokyonight", "mocha".
+[[nodiscard]] int find_look(std::string_view name);
+[[nodiscard]] int  saved_look();
+/// Whether what was saved is to follow the system's light or dark.
+[[nodiscard]] bool saved_follow();
+/// The text size saved with it, 1 when there is none.
+[[nodiscard]] float saved_zoom();
+/// `i` -1: whichever the system is in.
+void               save_look(int i, float zoom);
+
+// ── the look being drawn ────────────────────────────────────────────────
+
+namespace look_detail { inline thread_local const Look* worn = nullptr; }
+
+/// Draws everything built while it lives in `k`'s chart colours.
+struct Wearing {
+    const Look* before;
+    explicit Wearing(const Look& k) : before(look_detail::worn) { look_detail::worn = &k; }
+    ~Wearing() { look_detail::worn = before; }
+    Wearing(const Wearing&) = delete;
+    Wearing& operator=(const Wearing&) = delete;
+};
+[[nodiscard]] inline const Look& worn() { return look_detail::worn ? *look_detail::worn : all_looks().front(); }
+[[nodiscard]] inline const Hues& hues(const mayag::Theme&) { return worn().hue; }
+
+[[nodiscard]] inline bool is_glass(const mayag::Theme& t) { return t.sheet == &mayag::sheets::glass(); }
+
+/// A load as a colour: `calm` while there is headroom, then warning, shading
+/// into danger. mayag's own ramp starts at the theme's accent, and an orange or
+/// red accent would make an idle machine look alarmed. Calm to warning is a
+/// step, not a blend: halfway from blue to amber is grey.
+[[nodiscard]] inline mayag::Color<mayag::Srgb> load_tone(const mayag::Theme& t, mayag::Color<mayag::Srgb> calm, float v) {
+    if (v < 0.75f) return calm;
+    return mayag::mix(t.warning, t.danger, std::clamp((v - 0.84f) / 0.08f, 0.0f, 1.0f));
 }
 
 }  // namespace rockbottom::gui

@@ -156,6 +156,37 @@ plan_subtree(const std::vector<ProcInfo>& procs, int root) {
     return pids;
 }
 
+// ── what goes down with it ──────────────────────────────────────────────────
+
+// Worth saying before a process is ended: 2 when it takes the session or the
+// machine with it, 1 when it is merely good to know, 0 for an ordinary one.
+struct Risk {
+    int         level = 0;
+    const char* why = "";
+};
+
+[[nodiscard]] inline Risk ending_risk(const ProcInfo& p) {
+    constexpr Risk kMachine{2, "The system can't run without it."};
+    constexpr Risk kSession{2, "It ends your desktop session, and every app in it."};
+    constexpr Risk kReturns{1, "The system starts it again by itself."};
+    constexpr Risk kRemote{1, "Remote sessions that go through it are cut off."};
+    struct Known { const char* name; Risk risk; };
+    static constexpr Known kKnown[] = {
+        {"launchd", kMachine}, {"kernel_task", kMachine},
+        {"csrss.exe", kMachine}, {"wininit.exe", kMachine}, {"winlogon.exe", kMachine},
+        {"smss.exe", kMachine}, {"services.exe", kMachine}, {"lsass.exe", kMachine},
+        {"WindowServer", kSession}, {"loginwindow", kSession}, {"systemd", kSession},
+        {"gnome-shell", kSession}, {"kwin_wayland", kSession}, {"sway", kSession},
+        {"Hyprland", kSession}, {"Xorg", kSession},
+        {"Finder", kReturns}, {"Dock", kReturns}, {"SystemUIServer", kReturns},
+        {"ControlCenter", kReturns}, {"explorer.exe", kReturns},
+        {"sshd", kRemote}, {"sshd.exe", kRemote},
+    };
+    if (p.pid <= 1) return kMachine;
+    for (const Known& k : kKnown) if (p.name == k.name) return k.risk;
+    return {};
+}
+
 // ── result wording ──────────────────────────────────────────────────────────
 
 // What to tell the user after a confirmed kill. Pure so the phrasing is

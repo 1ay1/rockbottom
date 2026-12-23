@@ -76,7 +76,7 @@ public:
     }
 
 private:
-    static constexpr double kMaxStep = 10;    // slowest cadence is 5 s
+    static constexpr double kMaxStep = 15;    // slowest cadence is 10 s
     static constexpr double kSettle = 120;
 
     struct App { std::string name; double joules = 0; };

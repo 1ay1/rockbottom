@@ -11,9 +11,9 @@
 #include <maya/maya.hpp>
 #include <maya/widget/gradient.hpp>
 
+#include "../../brand.hpp"
 #include "../theme.hpp"
 
-#include <array>
 #include <string>
 #include <vector>
 
@@ -45,25 +45,19 @@ public:
             return (v(
                 grad_line("▁▂▃▄▅▆▇█▇▆▅▄▃▂▁▁▁▁▁▁▁"),
                 grad_line("rockbottom"),
-                text("your computer is fine, buddy.") | nowrap | fgc(pal::label)
+                text(std::string(brand::kPitch)) | nowrap | fgc(pal::label)
             )).build();
         }
 
         // Full block wordmark. A hand-set 3-row slab of the ten letters.
-        static const std::array<const char*, 3> art = {
-            "█▀▄ █▀█ █▀▀ █ █ █▀▄ █▀█ ▀█▀ ▀█▀ █▀█ █▀▄▀█",
-            "█▀▄ █ █ █   █▀▄ █▀▄ █ █  █   █  █ █ █ █ █",
-            "▀ ▀ ▀▀▀ ▀▀▀ ▀ ▀ ▀▀▀ ▀▀▀  ▀   ▀  ▀▀▀ ▀ ▀ ▀",
-        };
-
         std::vector<Element> rows;
-        for (const char* line : art) rows.push_back(grad_line(line));
+        for (const auto line : brand::kWordmark) rows.push_back(grad_line(std::string(line)));
 
         // The mountain falls to a flat line — the machine hitting rock bottom —
         // then the pitch, in the quiet inks.
         rows.push_back((h(
-            grad_line("  ▇▆▅▄▃▂▁▁▁▁▁▁▁▁▁▁▁▁  "),
-            text("your computer is fine, buddy.",
+            grad_line("  " + std::string(brand::kSlope) + "  "),
+            text(std::string(brand::kPitch),
                  Style{}.with_fg(pal::label).with_bold()) | nowrap
         )).build());
         rows.push_back((h(

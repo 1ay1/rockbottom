@@ -150,6 +150,7 @@ struct MemInfo {
 
 struct DiskInfo {
     std::string mount, device, fstype;
+    std::string label;                                 // what the user calls it, if it has a name
     Bytes       total{}, used{};
     std::uint64_t inodes_total = 0, inodes_free = 0;   // 0 = not reported
     bool        read_only = false;
@@ -348,16 +349,21 @@ struct SsdHealth {
 struct Battery {
     bool  present = false;
     int   percent = 0;
-    bool  charging = false;
+    bool  charging = false;   // charge is going in (or it is full); see on_mains()
     float temp_c = 0.0f;    // battery temperature in Celsius; 0 if unknown
     // Rich fields — populated where the source exposes them (Termux:API does;
     // most Linux sysfs does too). Sentinels mean "unknown", panes omit them.
     double current_ma = 0.0;    // instantaneous current; <0 discharging, >0 charging
     double voltage_v = 0.0;     // terminal voltage, 0 if unknown
     int    cycles = -1;         // charge cycle count, -1 if unknown
+    int    capacity_pct = 0;    // what a full charge holds, in % of when it was new; 0 if unknown
+    int    minutes_left = -1;   // until full while charging, until empty on battery; -1 if unknown
     std::string health;         // "GOOD" / "OVERHEAT" / "DEAD" / …, empty if unknown
     std::string plug;           // "AC" / "USB" / "WIRELESS" / "" (unplugged)
     std::string tech;           // "Li-ion", …
+    // Plugged in and charging are not the same: a laptop held at 80% to spare
+    // its battery is the first and not the second.
+    bool on_mains() const { return charging || !plug.empty(); }
 };
 
 // Wireless connectivity (WiFi + cellular), sourced on Android/Termux from the
@@ -443,6 +449,7 @@ struct Sensor {
 
 struct Snapshot {
     std::string           hostname, kernel;
+    std::string           system;                    // what people call it ("macOS 26.1"), empty where only the kernel is known
     std::uint64_t         uptime_sec = 0;
     int                   proc_count = 0, thread_count = 0, running = 0;
     int                   zombies = 0, dstate = 0;   // Z and D state counts

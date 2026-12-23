@@ -7,6 +7,7 @@
 #import <AppKit/AppKit.h>
 #import <CoreServices/CoreServices.h>
 #import "mac_ui.h"
+#import "../mac/app.h"
 
 #if !__has_feature(objc_arc)
 #error mac_ui.m needs -fobjc-arc
@@ -47,6 +48,26 @@ static NSColor *healthColor(int health) {
 
 static NSFont *digits(CGFloat size, NSFontWeight w) { return [NSFont monospacedDigitSystemFontOfSize:size weight:w]; }
 
+// The window's own colours, one per subject, in light and in dark.
+typedef NS_ENUM(NSInteger, Subject) { SubCpu, SubMem, SubGpu, SubDisk, SubWrite, SubRx, SubTx, SubEff, SubjectCount };
+static NSColor *hue(Subject s) {
+    static NSColor *made[SubjectCount];
+    if (made[s]) return made[s];
+    static const unsigned kDark[] = {0x6EA8FF, 0xB98CFF, 0x5BE38E, 0x5CD5FF, 0xFF7AC6, 0x3FE0C5, 0xFF9F5A, 0x3FE0C5};
+    static const unsigned kLight[] = {0x2563EB, 0x7C3AED, 0x15803D, 0x0284C7, 0xC026A3, 0x0F766E, 0xC2570C, 0x0F766E};
+    NSColor *(^of)(unsigned) = ^(unsigned v) { return [NSColor colorWithSRGBRed:(v >> 16 & 255) / 255.0 green:(v >> 8 & 255) / 255.0 blue:(v & 255) / 255.0 alpha:1]; };
+    NSColor *dark = of(kDark[s]), *light = of(kLight[s]);
+    made[s] = [NSColor colorWithName:nil dynamicProvider:^NSColor *(NSAppearance *a) {
+        return [[a bestMatchFromAppearancesWithNames:@[ NSAppearanceNameAqua, NSAppearanceNameDarkAqua ]] isEqualToString:NSAppearanceNameDarkAqua] ? dark : light;
+    }];
+    return made[s];
+}
+// A load as a colour, by the window's rule: calm with headroom, then a step to
+// amber, shading into red.
+static NSColor *loadColor(NSColor *calm, double v) {
+    return v < 0.75 ? calm : v < 0.88 ? NSColor.systemOrangeColor : NSColor.systemRedColor;
+}
+
 static void drawText(NSString *s, NSRect r, NSFont *font, NSColor *color, NSTextAlignment align) {
     NSMutableParagraphStyle *p = [NSMutableParagraphStyle new];
     p.alignment = align;
@@ -63,15 +84,40 @@ static void fillRound(NSRect r, CGFloat radius, NSColor *c) {
     [[NSBezierPath bezierPathWithRoundedRect:r xRadius:radius yRadius:radius] fill];
 }
 
+// The window's dial: 270 degrees, open at the bottom, brighter toward its end.
+// `down` says which way y grows.
+static void dial(NSPoint c, CGFloat r, CGFloat thick, double v, NSColor *tone, NSColor *track, BOOL down) {
+    v = MIN(MAX(v, 0), 1);
+    const CGFloat start = (down ? 135 : 225) * M_PI / 180, way = (down ? 1 : -1) * 1.5 * M_PI;
+    CGContextRef cg = NSGraphicsContext.currentContext.CGContext;
+    CGContextSaveGState(cg);
+    CGContextSetLineWidth(cg, thick);
+    CGContextSetLineCap(cg, kCGLineCapRound);
+    [track setStroke];
+    CGContextAddArc(cg, c.x, c.y, r, start, start + way, !down);
+    CGContextStrokePath(cg);
+    if (v >= 0.01) {   // the arc cut out of one gradient, so it has no seams
+        const CGFloat end = start + way * v;
+        CGContextAddArc(cg, c.x, c.y, r, start, end, !down);
+        CGContextReplacePathWithStrokedPath(cg);
+        CGContextClip(cg);
+        const NSPoint a = NSMakePoint(c.x + r * cos(start), c.y + r * sin(start)), b = NSMakePoint(c.x + r * cos(end), c.y + r * sin(end));
+        [[[NSGradient alloc] initWithStartingColor:[tone colorWithAlphaComponent:0.50] endingColor:tone]
+            drawFromPoint:a toPoint:b options:NSGradientDrawsBeforeStartingLocation | NSGradientDrawsAfterEndingLocation];
+    }
+    CGContextRestoreGState(cg);
+}
+
 // ── the menu-bar icon ───────────────────────────────────────────────────────
 
-typedef NS_ENUM(NSInteger, IconStyle) { IconGraph, IconNumbers, IconMeters, IconNetwork, IconStyleCount };
+typedef NS_ENUM(NSInteger, IconStyle) { IconGraph, IconNumbers, IconMeters, IconNetwork, IconLogo, IconStyleCount };
 
 static NSString *iconStyleName(IconStyle s) {
     switch (s) {
         case IconNumbers: return @"CPU and Memory %";
-        case IconMeters:  return @"CPU, Memory and GPU Meters";
+        case IconMeters:  return @"CPU, Memory and GPU Dials";
         case IconNetwork: return @"Network Speed";
+        case IconLogo:    return @"Logo Only";
         default:          return @"CPU History and Memory";
     }
 }
@@ -80,7 +126,7 @@ static NSString *iconStyleName(IconStyle s) {
 // template image takes the menu bar's own colour; it only turns coloured when
 // the verdict says something is wrong.
 static NSImage *statusImage(IconStyle style, const RbTraySnap *s) {
-    enum { kBars = 13 };
+    enum { kBars = 9 };
     float bars[kBars] = {0};
     for (int i = 0; i < kBars && i < s->cpu_hist_len; ++i) bars[kBars - 1 - i] = s->cpu_hist[s->cpu_hist_len - 1 - i];
     NSData *history = [NSData dataWithBytes:bars length:sizeof bars];
@@ -90,7 +136,7 @@ static NSImage *statusImage(IconStyle style, const RbTraySnap *s) {
     NSString *up = rateText(s->net_tx), *down = rateText(s->net_rx);
 
     const CGFloat H = 16;
-    const CGFloat widths[IconStyleCount] = {35, 53, gpu >= 0 ? 17 : 11, 50};
+    const CGFloat widths[IconStyleCount] = {33, 53, gpu >= 0 ? 52 : 34, 50, 17};
     NSImage *img = [NSImage imageWithSize:NSMakeSize(widths[style], H) flipped:NO drawingHandler:^BOOL(NSRect r) {
         const BOOL alert = health >= 2;
         NSColor *ink = alert ? NSColor.labelColor : NSColor.blackColor;
@@ -112,11 +158,16 @@ static NSImage *statusImage(IconStyle style, const RbTraySnap *s) {
                 drawText(pctText(mem), NSMakeRect(25, -2, 30, 12), num, ink, NSTextAlignmentCenter);
                 break;
             }
-            case IconMeters:
-                gauge(0, 5, cpu, hot);
-                gauge(6, 5, mem, ink);
-                if (gpu >= 0) gauge(12, 5, gpu, ink);
+            case IconMeters: {
+                const double v[3] = {cpu, mem, gpu};
+                for (int i = 0; i < 3 && v[i] >= 0; ++i) dial(NSMakePoint(8 + i * 18, 7), 6, 2.75, v[i], i ? ink : hot, faint, NO);
                 break;
+            }
+            case IconLogo: {
+                static const CGFloat kSlope[] = {1, 0.76, 0.54, 0.34, 0.18, 0.18};
+                for (int i = 0; i < 6; ++i) fillRound(NSMakeRect(i * 3, 1, 2, (H - 2) * kSlope[i]), 0.75, hot);
+                break;
+            }
             case IconNetwork: {
                 NSFont *f = digits(8.5, NSFontWeightMedium);
                 drawText(@"\u2191", NSMakeRect(0, 6, 9, 11), f, hot, NSTextAlignmentLeft);
@@ -125,13 +176,11 @@ static NSImage *statusImage(IconStyle style, const RbTraySnap *s) {
                 drawText(down, NSMakeRect(6, -2, W - 6, 11), f, hot, NSTextAlignmentRight);
                 break;
             }
-            default: {
+            default: {   // the logo's mountain, made of the last seconds; flat when the machine is
                 const float *h = history.bytes;
-                fillRound(NSMakeRect(0, 0, 28, H), 3, [ink colorWithAlphaComponent:0.15]);
-                [hot setFill];
                 for (int i = 0; i < kBars; ++i)
-                    NSRectFill(NSMakeRect(1 + i * 2, 1, 1.5, MAX(1, (H - 2) * MIN(MAX(h[i], 0), 1))));
-                gauge(31, 4, mem, ink);
+                    fillRound(NSMakeRect(i * 3, 1, 2, MAX(2, round((H - 2) * MIN(MAX(h[i], 0), 1) * 2) / 2)), 0.75, hot);
+                gauge(29, 4, mem, ink);
                 break;
             }
         }
@@ -143,11 +192,11 @@ static NSImage *statusImage(IconStyle style, const RbTraySnap *s) {
 
 // ── the panel ───────────────────────────────────────────────────────────────
 
-typedef NS_ENUM(NSInteger, HitKind) { HitNone, HitTabCpu, HitTabMem, HitMinute, HitHour, HitMoment, HitRow, HitQuit, HitOpen, HitOptions };
+typedef NS_ENUM(NSInteger, HitKind) { HitNone, HitTabCpu, HitTabMem, HitMinute, HitHour, HitMoment, HitRow, HitQuit, HitOpen, HitOptions, HitDial, HitHead, HitCpu, HitCard, HitBattery, HitAll };
 typedef struct { HitKind kind; int row; } Hit;
 
 @protocol PanelActions <NSObject>
-- (void)panelOpenRb;
+- (void)panelOpen:(NSString *)where;
 - (void)panelClose;
 - (void)panelShowOptionsAt:(NSPoint)p inView:(NSView *)v;
 - (void)panelShowMenuFor:(RbTrayProc)proc at:(NSPoint)p inView:(NSView *)v;
@@ -193,7 +242,12 @@ static const CGFloat kW = 340, kPad = 12, kGap = 8, kRowH = 26;
 
 // ── layout: one place, used by drawing and hit-testing alike ──
 
-- (NSRect)cpuCard { return NSMakeRect(kPad, 54, kW - 2 * kPad, 122); }
+- (NSRect)headRect { return NSMakeRect(kPad, 10, kW - 2 * kPad, 42); }
+- (NSRect)dialRect:(int)i {   // 0 cpu, 1 memory, 2 gpu, 3 disk
+    const CGFloat w = (kW - 2 * kPad - 3 * kGap) / 4;
+    return NSMakeRect(kPad + i * (w + kGap), NSMaxY(self.headRect) + kGap, w, 92);
+}
+- (NSRect)cpuCard { return NSMakeRect(kPad, NSMaxY([self dialRect:0]) + kGap, kW - 2 * kPad, 122); }
 - (NSRect)spanRect:(int)i {   // 0 minute, 1 hour
     const NSRect c = self.cpuCard;
     return NSMakeRect(c.origin.x + 10 + i * 26, c.origin.y + 27, 26, 15);
@@ -202,16 +256,20 @@ static const CGFloat kW = 340, kPad = 12, kGap = 8, kRowH = 26;
     const NSRect c = self.cpuCard;
     return NSMakeRect(c.origin.x + 10, c.origin.y + 48, c.size.width - 20, 40);
 }
-- (NSRect)smallCard:(int)i {   // 0 memory, 1 gpu, 2 network, 3 disk
-    const CGFloat w = (kW - 2 * kPad - kGap) / 2, h = 76;
-    return NSMakeRect(kPad + (i % 2) * (w + kGap), NSMaxY(self.cpuCard) + kGap + (i / 2) * (h + kGap), w, h);
+- (NSRect)smallCard:(int)i {   // 0 memory, 1 traffic
+    const CGFloat w = (kW - 2 * kPad - kGap) / 2;
+    return NSMakeRect(kPad + i * (w + kGap), NSMaxY(self.cpuCard) + kGap, w, 76);
 }
 - (NSRect)batteryCard {
-    return NSMakeRect(kPad, NSMaxY([self smallCard:3]) + kGap, kW - 2 * kPad, !_s.bat_present ? 0 : _s.drain_minutes >= 0 ? 60 : 30);
+    return NSMakeRect(kPad, NSMaxY([self smallCard:1]) + kGap, kW - 2 * kPad, !_s.bat_present ? 0 : _s.drain_minutes >= 0 ? 60 : 30);
 }
 - (NSRect)procCard {
     const NSRect b = self.batteryCard;
-    return NSMakeRect(kPad, NSMaxY(b) + (_s.bat_present ? kGap : 0), kW - 2 * kPad, 34 + RB_TRAY_PROCS * kRowH + 4);
+    return NSMakeRect(kPad, NSMaxY(b) + (_s.bat_present ? kGap : 0), kW - 2 * kPad, 34 + RB_TRAY_PROCS * kRowH + 28);
+}
+- (NSRect)allRect {
+    const NSRect c = self.procCard;
+    return NSMakeRect(c.origin.x + 4, NSMaxY(c) - 27, c.size.width - 8, 23);
 }
 - (NSRect)rowRect:(int)i {
     const NSRect c = self.procCard;
@@ -246,6 +304,12 @@ static const CGFloat kW = 340, kPad = 12, kGap = 8, kRowH = 26;
     }
     if (NSPointInRect(p, self.openRect)) return (Hit){HitOpen, 0};
     if (NSPointInRect(p, self.optionsRect)) return (Hit){HitOptions, 0};
+    if (NSPointInRect(p, self.allRect)) return (Hit){HitAll, 0};
+    if (NSPointInRect(p, self.headRect)) return (Hit){HitHead, 0};
+    if (NSPointInRect(p, self.cpuCard)) return (Hit){HitCpu, 0};
+    if (_s.bat_present && NSPointInRect(p, self.batteryCard)) return (Hit){HitBattery, 0};
+    for (int i = 0; i < 4; ++i) if (NSPointInRect(p, [self dialRect:i])) return (Hit){HitDial, i};
+    for (int i = 0; i < 2; ++i) if (NSPointInRect(p, [self smallCard:i])) return (Hit){HitCard, i};
     return (Hit){HitNone, 0};
 }
 
@@ -311,9 +375,15 @@ static const CGFloat kW = 340, kPad = 12, kGap = 8, kRowH = 26;
             self.needsDisplay = YES;
             break;
         case HitMoment:  break;   // pointing is enough
-        case HitRow:     [self menuForRow:h.row at:p]; break;
+        case HitRow:     [self.actions panelOpen:[NSString stringWithFormat:@"app:%d", _rows[h.row].pid]]; break;
         case HitQuit:    [self.actions panelQuit:_rows[h.row]]; break;
-        case HitOpen:    [self.actions panelOpenRb]; break;
+        case HitOpen:    [self.actions panelOpen:@""]; break;
+        case HitHead:    [self.actions panelOpen:@"findings"]; break;
+        case HitDial:    [self.actions panelOpen:@[ @"cpu", @"memory", @"graphics", @"disks" ][(NSUInteger)h.row]]; break;
+        case HitCpu:     [self.actions panelOpen:@"cpu"]; break;
+        case HitCard:    [self.actions panelOpen:h.row ? @"network" : @"memory"]; break;
+        case HitBattery: [self.actions panelOpen:@"sensors"]; break;
+        case HitAll:     [self.actions panelOpen:@"all-apps"]; break;
         case HitOptions: [self.actions panelShowOptionsAt:NSMakePoint(NSMinX(self.optionsRect), NSMaxY(self.optionsRect) + 4) inView:self]; break;
         case HitNone:    break;
     }
@@ -335,7 +405,8 @@ static const CGFloat kW = 340, kPad = 12, kGap = 8, kRowH = 26;
 
 // ── drawing ──
 
-static void card(NSRect r) { fillRound(r, 10, [NSColor.labelColor colorWithAlphaComponent:0.055]); }
+static void card(NSRect r, BOOL hot) { fillRound(r, 10, [NSColor.labelColor colorWithAlphaComponent:hot ? 0.095 : 0.055]); }
+- (BOOL)over:(HitKind)k row:(int)i { return _hover.kind == k && _hover.row == i; }
 
 static void cardTitle(NSRect r, NSString *title, NSString *value) {
     drawText(title, NSMakeRect(r.origin.x + 10, r.origin.y + 8, r.size.width - 20, 15),
@@ -366,9 +437,13 @@ static void graph(NSRect r, const float *v, int n, double top, NSColor *color) {
                                                   endingColor:[color colorWithAlphaComponent:0.05]];
     [g drawInBezierPath:area angle:90];
     [color setStroke];
-    line.lineWidth = 1.25;
+    line.lineWidth = 1.5;
     line.lineJoinStyle = NSLineJoinStyleRound;
     [line stroke];
+    // now
+    const NSPoint end = NSMakePoint(NSMaxX(r), NSMaxY(r) - (CGFloat)MIN(MAX(v[n - 1] / top, 0), 1) * r.size.height);
+    fillRound(NSMakeRect(end.x - 5, end.y - 5, 10, 10), 5, [color colorWithAlphaComponent:0.22]);
+    fillRound(NSMakeRect(end.x - 2.25, end.y - 2.25, 4.5, 4.5), 2.25, color);
 }
 
 static double peak(const float *v, int n, double least) {
@@ -379,22 +454,48 @@ static double peak(const float *v, int n, double least) {
 
 - (void)drawRect:(NSRect)dirty {
     [self drawHeader];
+    [self drawDials];
     [self drawCpu:self.cpuCard];
     [self drawMemory:[self smallCard:0]];
-    [self drawGpu:[self smallCard:1]];
-    [self drawNetwork:[self smallCard:2]];
-    [self drawDisk:[self smallCard:3]];
+    [self drawTraffic:[self smallCard:1]];
     if (_s.bat_present) [self drawBattery:self.batteryCard];
     [self drawProcs:self.procCard];
     [self drawFooter];
 }
 
+// The window's banner: the verdict, lit by how serious it is.
 - (void)drawHeader {
-    fillRound(NSMakeRect(kPad + 2, 17, 10, 10), 5, healthColor(_s.health));
-    drawText(_s.headline[0] ? str(_s.headline) : @"rockbottom", NSMakeRect(kPad + 20, 12, kW - 2 * kPad - 20, 18),
-             [NSFont systemFontOfSize:13 weight:NSFontWeightSemibold], NSColor.labelColor, NSTextAlignmentLeft);
-    drawText(str(_s.detail), NSMakeRect(kPad + 20, 30, kW - 2 * kPad - 20, 15), [NSFont systemFontOfSize:11],
-             NSColor.secondaryLabelColor, NSTextAlignmentLeft);
+    const NSRect r = self.headRect;
+    NSColor *c = healthColor(_s.health);
+    NSBezierPath *shape = [NSBezierPath bezierPathWithRoundedRect:NSInsetRect(r, 0.5, 0.5) xRadius:10 yRadius:10];
+    const CGFloat lit = (_s.health ? 0.30 : 0.16) + (_hover.kind == HitHead ? 0.06 : 0);
+    [[[NSGradient alloc] initWithStartingColor:[c colorWithAlphaComponent:lit] endingColor:[c colorWithAlphaComponent:lit * 0.2]] drawInBezierPath:shape angle:0];
+    [[c colorWithAlphaComponent:0.38] setStroke];
+    [shape stroke];
+    fillRound(NSMakeRect(r.origin.x + 9, r.origin.y + 11, 14, 14), 7, [c colorWithAlphaComponent:0.25]);
+    fillRound(NSMakeRect(r.origin.x + 12, r.origin.y + 14, 8, 8), 4, c);
+    const CGFloat x = r.origin.x + 30, w = r.size.width - 38;
+    drawText(_s.headline[0] ? str(_s.headline) : @"rockbottom", NSMakeRect(x, r.origin.y + 5, w, 17),
+             [NSFont systemFontOfSize:12.5 weight:NSFontWeightSemibold], NSColor.labelColor, NSTextAlignmentLeft);
+    drawText(str(_s.detail), NSMakeRect(x, r.origin.y + 22, w, 14), [NSFont systemFontOfSize:10.5], NSColor.secondaryLabelColor, NSTextAlignmentLeft);
+}
+
+- (void)drawDials {
+    const double mem = _s.mem_total ? (double)_s.mem_used / (double)_s.mem_total : 0, disk = _s.disk_total ? (double)_s.disk_used / (double)_s.disk_total : 0;
+    NSString *gpu = _s.gpu_temp_c > 0 ? [NSString stringWithFormat:@"%.0f\u00b0", _s.gpu_temp_c] : _s.gpu_power_w > 0 ? [NSString stringWithFormat:@"%.1f W", _s.gpu_power_w] : _s.gpu_known ? (_s.gpu < 0.02 ? @"idle" : @"in use") : @"\u2013";
+    const struct { __unsafe_unretained NSString *name; double v; BOOL known; NSColor *__unsafe_unretained calm; BOOL alarms; } all[4] = {
+        {@"CPU", _s.cpu, YES, hue(SubCpu), YES}, {@"Memory", mem, _s.mem_total > 0, hue(SubMem), _s.mem_pressure >= 2}, {@"GPU", _s.gpu, _s.gpu_known, hue(SubGpu), NO}, {@"Disk", disk, _s.disk_total > 0, hue(SubDisk), YES}};
+    NSArray<NSString *> *under = @[ _s.cpu_temp_c > 0 ? [NSString stringWithFormat:@"%.0f\u00b0", _s.cpu_temp_c] : [NSString stringWithFormat:@"%d cores", _s.ncores],
+                                    bytesText(_s.mem_used), gpu, [bytesText(_s.disk_total - _s.disk_used) stringByAppendingString:@" free"] ];
+    for (int i = 0; i < 4; ++i) {
+        const NSRect c = [self dialRect:i];
+        card(c, [self over:HitDial row:i]);
+        const NSPoint mid = NSMakePoint(NSMidX(c), c.origin.y + 33);
+        dial(mid, 21, 5, all[i].known ? all[i].v : 0, all[i].alarms ? loadColor(all[i].calm, all[i].v) : all[i].calm, [NSColor.labelColor colorWithAlphaComponent:0.10], YES);
+        drawText(all[i].known ? pctText(all[i].v) : @"\u2013", NSMakeRect(mid.x - 24, mid.y - 8, 48, 16), digits(12, NSFontWeightBold), NSColor.labelColor, NSTextAlignmentCenter);
+        drawText(all[i].name, NSMakeRect(c.origin.x, c.origin.y + 60, c.size.width, 14), [NSFont systemFontOfSize:11 weight:NSFontWeightSemibold], NSColor.labelColor, NSTextAlignmentCenter);
+        caption(under[(NSUInteger)i], NSMakeRect(c.origin.x + 2, c.origin.y + 74, c.size.width - 4, 13), NSTextAlignmentCenter);
+    }
 }
 
 // "14:32 · 83% · clang 358%, node 91%"
@@ -433,23 +534,25 @@ static double peak(const float *v, int n, double least) {
     const int at = _hover.kind == HitMoment ? _hover.row : -1;
     if (at >= 0) fillRound(NSMakeRect(r.origin.x + at * step - 0.5, r.origin.y, step + 1, r.size.height), 1,
                            [NSColor.labelColor colorWithAlphaComponent:0.25]);
-    NSBezierPath *columns = [NSBezierPath bezierPath];
-    for (int i = 0; i < RB_TRAY_MOMENTS; ++i) {
-        if (_s.hour[i].cpu < 0) continue;
-        const CGFloat h = MAX(1, r.size.height * MIN(_s.hour[i].cpu, 1));
-        [columns appendBezierPathWithRect:NSMakeRect(r.origin.x + i * step, NSMaxY(r) - h, step, h)];
+    // a column takes the colour of its load, as in the window
+    for (int tone = 0; tone < 3; ++tone) {
+        NSBezierPath *columns = [NSBezierPath bezierPath];
+        for (int i = 0; i < RB_TRAY_MOMENTS; ++i) {
+            const float v = _s.hour[i].cpu;
+            if (v < 0 || (v < 0.75f ? 0 : v < 0.88f ? 1 : 2) != tone) continue;
+            const CGFloat h = MAX(1, r.size.height * MIN(v, 1));
+            [columns appendBezierPathWithRect:NSMakeRect(r.origin.x + i * step, NSMaxY(r) - h, step, h)];
+        }
+        [[(tone == 0 ? hue(SubCpu) : tone == 1 ? NSColor.systemOrangeColor : NSColor.systemRedColor) colorWithAlphaComponent:0.85] setFill];
+        [columns fill];
     }
-    [[NSColor.systemBlueColor colorWithAlphaComponent:0.75] setFill];
-    [columns fill];
 }
 
 - (void)drawCpu:(NSRect)c {
-    card(c);
-    cardTitle(c, @"CPU", pctText(_s.cpu));
-    NSMutableString *sub = [NSMutableString stringWithFormat:@"user %@ \u00b7 system %@ \u00b7 load %.1f",
-                            pctText(_s.cpu_user), pctText(_s.cpu_sys), _s.load1];
-    if (_s.cpu_temp_c > 0) [sub appendFormat:@" \u00b7 %.0f\u00b0", _s.cpu_temp_c];
-    caption(sub, NSMakeRect(c.origin.x + 40, c.origin.y + 9, c.size.width - 100, 14), NSTextAlignmentLeft);
+    card(c, _hover.kind == HitCpu);
+    cardTitle(c, @"CPU", @"");
+    NSString *sub = [NSString stringWithFormat:@"user %@ \u00b7 system %@ \u00b7 load %.1f", pctText(_s.cpu_user), pctText(_s.cpu_sys), _s.load1];
+    caption(sub, NSMakeRect(c.origin.x + 40, c.origin.y + 9, c.size.width - 50, 14), NSTextAlignmentRight);
     for (int i = 0; i < 2; ++i) {
         const BOOL on = self.byHour == (i == 1), hot = _hover.kind == (i ? HitHour : HitMinute);
         const NSRect t = [self spanRect:i];
@@ -460,7 +563,7 @@ static double peak(const float *v, int n, double least) {
     const CGFloat after = NSMaxX([self spanRect:1]) + 8;
     caption([self momentLine], NSMakeRect(after, c.origin.y + 28, NSMaxX(c) - 10 - after, 13), NSTextAlignmentLeft);
     if (self.byHour) [self drawHour:self.cpuGraphRect];
-    else graph(self.cpuGraphRect, _s.cpu_hist, _s.cpu_hist_len, 1, NSColor.systemBlueColor);
+    else graph(self.cpuGraphRect, _s.cpu_hist, _s.cpu_hist_len, 1, hue(SubCpu));
 
     // One bar per core; efficiency cores in teal, so "all E-cores busy, P idle"
     // (background work, not a problem) reads at a glance.
@@ -470,21 +573,22 @@ static double peak(const float *v, int n, double least) {
     for (int i = 0; i < _s.ncores; ++i) {
         const CGFloat x = b.origin.x + i * (w + gap), h = MAX(1.5, b.size.height * MIN(MAX(_s.core_use[i], 0), 1));
         fillRound(NSMakeRect(x, b.origin.y, w, b.size.height), 2, [NSColor.labelColor colorWithAlphaComponent:0.08]);
-        fillRound(NSMakeRect(x, NSMaxY(b) - h, w, h), 2, _s.core_eff[i] ? NSColor.systemTealColor : NSColor.systemBlueColor);
+        fillRound(NSMakeRect(x, NSMaxY(b) - h, w, h), 2, loadColor(hue(_s.core_eff[i] ? SubEff : SubCpu), _s.core_use[i]));
     }
 }
 
 - (void)drawMemory:(NSRect)c {
-    card(c);
+    card(c, [self over:HitCard row:0]);
     const double total = (double)_s.mem_total;
-    cardTitle(c, @"Memory", total > 0 ? pctText((double)_s.mem_used / total) : @"\u2013");
+    cardTitle(c, @"Memory", @"");
+    caption(_s.swap_used > 0 ? [@"swap " stringByAppendingString:bytesText(_s.swap_used)] : @"no swap", NSMakeRect(c.origin.x + 60, c.origin.y + 9, c.size.width - 70, 14), NSTextAlignmentRight);
     const NSRect b = NSMakeRect(c.origin.x + 10, c.origin.y + 31, c.size.width - 20, 8);
     fillRound(b, 4, [NSColor.labelColor colorWithAlphaComponent:0.1]);
     if (total > 0) {
         [NSGraphicsContext saveGraphicsState];
         [[NSBezierPath bezierPathWithRoundedRect:b xRadius:4 yRadius:4] addClip];
         const uint64_t part[3] = {_s.mem_app, _s.mem_wired, _s.mem_compressed};
-        NSArray<NSColor *> *tint = @[ NSColor.systemPurpleColor, NSColor.systemIndigoColor, NSColor.systemPinkColor ];
+        NSArray<NSColor *> *tint = @[ hue(SubMem), hue(SubEff), hue(SubWrite) ];
         CGFloat x = b.origin.x;
         for (NSUInteger i = 0; i < 3; ++i) {
             const CGFloat w = b.size.width * (CGFloat)((double)part[i] / total);
@@ -496,7 +600,6 @@ static double peak(const float *v, int n, double least) {
     }
     const NSRect l1 = NSMakeRect(b.origin.x, c.origin.y + 43, b.size.width, 13);
     NSString *amount = [NSString stringWithFormat:@"%@ of %@", bytesText(_s.mem_used), bytesText(_s.mem_total)];
-    if (_s.swap_used > 0) amount = [amount stringByAppendingFormat:@" \u00b7 swap %@", bytesText(_s.swap_used)];
     caption(amount, l1, NSTextAlignmentLeft);
     // The kernel's own pressure level, not a guess from the percentage: a Mac
     // at 85% is normal, and one at 70% that is swapping hard may not be.
@@ -506,56 +609,32 @@ static double peak(const float *v, int n, double least) {
              tight ? healthColor(_s.mem_pressure >= 4 ? 3 : 2) : NSColor.secondaryLabelColor, NSTextAlignmentLeft);
 }
 
-- (void)drawGpu:(NSRect)c {
-    card(c);
-    cardTitle(c, @"GPU", _s.gpu_known ? pctText(_s.gpu) : @"\u2013");
-    NSMutableArray<NSString *> *facts = [NSMutableArray array];
-    if (_s.gpu_power_w > 0) [facts addObject:[NSString stringWithFormat:@"%.1f W", _s.gpu_power_w]];
-    if (_s.gpu_temp_c > 0) [facts addObject:[NSString stringWithFormat:@"%.0f\u00b0", _s.gpu_temp_c]];
-    const CGFloat foot = facts.count ? 16 : 4;
-    graph(NSMakeRect(c.origin.x + 10, c.origin.y + 30, c.size.width - 20, c.size.height - 34 - foot), _s.gpu_hist,
-          _s.gpu_hist_len, 1, NSColor.systemGreenColor);
-    caption([facts componentsJoinedByString:@" \u00b7 "],
-            NSMakeRect(c.origin.x + 10, NSMaxY(c) - 18, c.size.width - 20, 13), NSTextAlignmentLeft);
+// Two rates on one line, each behind its arrow.
+static void twoRates(NSRect c, CGFloat y, NSString *name, NSString *a, double av, NSColor *ac, NSString *b, double bv, NSColor *bc) {
+    NSFont *f = digits(10.5, NSFontWeightMedium);
+    const CGFloat x = c.origin.x + 10, each = (c.size.width - 20 - 28) / 2;
+    caption(name, NSMakeRect(x, c.origin.y + y + 1, 30, 13), NSTextAlignmentLeft);
+    for (int i = 0; i < 2; ++i) {
+        const CGFloat at = x + 28 + i * each;
+        drawText(i ? b : a, NSMakeRect(at, c.origin.y + y, 12, 14), f, i ? bc : ac, NSTextAlignmentLeft);
+        drawText(rateText(i ? bv : av), NSMakeRect(at + 13, c.origin.y + y, each - 13, 14), f, NSColor.labelColor, NSTextAlignmentLeft);
+    }
 }
 
-static void twoRates(NSRect c, NSString *a, double av, NSColor *ac, NSString *b, double bv, NSColor *bc) {
-    NSFont *f = digits(11, NSFontWeightMedium);
-    const NSRect l = NSMakeRect(c.origin.x + 10, c.origin.y + 26, c.size.width - 20, 15);
-    drawText(a, l, f, ac, NSTextAlignmentLeft);
-    drawText(rateText(av), NSMakeRect(l.origin.x + 14, l.origin.y, l.size.width / 2 - 14, 15), f, NSColor.labelColor, NSTextAlignmentLeft);
-    const NSRect r = NSMakeRect(NSMidX(l), l.origin.y, l.size.width / 2, 15);
-    drawText(b, r, f, bc, NSTextAlignmentLeft);
-    drawText(rateText(bv), NSMakeRect(r.origin.x + 14, r.origin.y, r.size.width - 14, 15), f, NSColor.labelColor, NSTextAlignmentLeft);
-}
-
-- (void)drawNetwork:(NSRect)c {
-    card(c);
-    cardTitle(c, @"Network", @"");
-    twoRates(c, @"\u2193", _s.net_rx, NSColor.systemTealColor, @"\u2191", _s.net_tx, NSColor.systemOrangeColor);
+- (void)drawTraffic:(NSRect)c {
+    card(c, [self over:HitCard row:1]);
+    cardTitle(c, @"Traffic", @"");
+    twoRates(c, 25, @"Net", @"\u2193", _s.net_rx, hue(SubRx), @"\u2191", _s.net_tx, hue(SubTx));
+    twoRates(c, 39, @"Disk", @"R", _s.disk_read, hue(SubDisk), @"W", _s.disk_write, hue(SubWrite));
     // One scale for both directions, at least 64 KB/s so idle chatter is flat.
     const double top = MAX(peak(_s.net_rx_hist, _s.net_hist_len, 65536), peak(_s.net_tx_hist, _s.net_hist_len, 0));
-    const NSRect g = NSMakeRect(c.origin.x + 10, c.origin.y + 46, c.size.width - 20, 24);
-    graph(g, _s.net_rx_hist, _s.net_hist_len, top, NSColor.systemTealColor);
-    graph(g, _s.net_tx_hist, _s.net_hist_len, top, NSColor.systemOrangeColor);
-}
-
-- (void)drawDisk:(NSRect)c {
-    card(c);
-    cardTitle(c, @"Disk", @"");
-    twoRates(c, @"R", _s.disk_read, NSColor.systemBlueColor, @"W", _s.disk_write, NSColor.systemPinkColor);
-    if (!_s.disk_total) return;
-    const double used = (double)_s.disk_used / (double)_s.disk_total;
-    const NSRect b = NSMakeRect(c.origin.x + 10, c.origin.y + 47, c.size.width - 20, 5);
-    fillRound(b, 2.5, [NSColor.labelColor colorWithAlphaComponent:0.1]);
-    fillRound(NSMakeRect(b.origin.x, b.origin.y, b.size.width * MIN(used, 1), 5), 2.5,
-              used > 0.95 ? NSColor.systemRedColor : used > 0.9 ? NSColor.systemOrangeColor : NSColor.systemGrayColor);
-    caption([NSString stringWithFormat:@"%@ free of %@", bytesText(_s.disk_total - _s.disk_used), bytesText(_s.disk_total)],
-            NSMakeRect(b.origin.x, c.origin.y + 56, b.size.width, 13), NSTextAlignmentLeft);
+    const NSRect g = NSMakeRect(c.origin.x + 10, c.origin.y + 57, c.size.width - 20, 13);
+    graph(g, _s.net_rx_hist, _s.net_hist_len, top, hue(SubRx));
+    graph(g, _s.net_tx_hist, _s.net_hist_len, top, hue(SubTx));
 }
 
 - (void)drawBattery:(NSRect)c {
-    card(c);
+    card(c, _hover.kind == HitBattery);
     NSMutableArray<NSString *> *facts = [NSMutableArray array];
     if (_s.bat_on_ac) [facts addObject:_s.bat_charging ? @"charging" : @"on power"];
     if (_s.bat_watts > 0.05 || _s.bat_watts < -0.05) [facts addObject:[NSString stringWithFormat:@"%+.1f W", _s.bat_watts]];
@@ -596,7 +675,7 @@ static void twoRates(NSRect c, NSString *a, double av, NSColor *ac, NSString *b,
 }
 
 - (void)drawProcs:(NSRect)c {
-    card(c);
+    card(c, NO);
     drawText(@"Top apps", NSMakeRect(c.origin.x + 10, c.origin.y + 10, 120, 15),
              [NSFont systemFontOfSize:11 weight:NSFontWeightSemibold], NSColor.secondaryLabelColor, NSTextAlignmentLeft);
     for (int i = 0; i < 2; ++i) {
@@ -619,7 +698,7 @@ static void twoRates(NSRect c, NSString *a, double av, NSColor *ac, NSString *b,
         const double v = self.byMemory ? (double)p->mem : p->cpu;
         const NSRect bar = NSMakeRect(r.origin.x + 30, NSMaxY(r) - 4, r.size.width - 38, 2);
         fillRound(NSMakeRect(bar.origin.x, bar.origin.y, bar.size.width * (CGFloat)(v / top), 2), 1,
-                  [(self.byMemory ? NSColor.systemPurpleColor : NSColor.systemBlueColor) colorWithAlphaComponent:0.6]);
+                  [(self.byMemory ? hue(SubMem) : loadColor(hue(SubCpu), p->cpu / 200)) colorWithAlphaComponent:0.75]);
 
         [[self iconFor:p] drawInRect:NSMakeRect(r.origin.x + 6, r.origin.y + 4, 18, 18)
                             fromRect:NSZeroRect operation:NSCompositingOperationSourceOver
@@ -662,9 +741,17 @@ static void twoRates(NSRect c, NSString *a, double av, NSColor *ac, NSString *b,
 }
 
 - (void)drawFooter {
-    const NSRect o = self.openRect, m = self.optionsRect;
-    fillRound(o, 7, [NSColor.labelColor colorWithAlphaComponent:_hover.kind == HitOpen ? 0.16 : 0.08]);
-    drawText(@"Open rockbottom", NSOffsetRect(o, 0, 5), [NSFont systemFontOfSize:12 weight:NSFontWeightMedium], NSColor.labelColor, NSTextAlignmentCenter);
+    const NSRect o = self.openRect, m = self.optionsRect, all = self.allRect;
+    if (_s.napps > 0) {
+        const BOOL hot = _hover.kind == HitAll;
+        if (hot) fillRound(all, 6, [NSColor.labelColor colorWithAlphaComponent:0.08]);
+        drawText([NSString stringWithFormat:@"Show all %d", _s.napps], NSOffsetRect(all, 0, 4), [NSFont systemFontOfSize:11 weight:NSFontWeightMedium], hot ? NSColor.labelColor : NSColor.secondaryLabelColor, NSTextAlignmentCenter);
+    }
+    // the wordmark's own gradient, with ink that reads on it either way
+    NSColor *a = [NSColor colorWithSRGBRed:0.49 green:0.30 blue:0.93 alpha:1], *b = [NSColor colorWithSRGBRed:0.17 green:0.42 blue:0.93 alpha:1];
+    if (_hover.kind == HitOpen) { a = [a blendedColorWithFraction:0.14 ofColor:NSColor.whiteColor]; b = [b blendedColorWithFraction:0.14 ofColor:NSColor.whiteColor]; }
+    [[[NSGradient alloc] initWithStartingColor:a endingColor:b] drawInBezierPath:[NSBezierPath bezierPathWithRoundedRect:o xRadius:7 yRadius:7] angle:0];
+    drawText(@"Open Rockbottom", NSOffsetRect(o, 0, 5), [NSFont systemFontOfSize:12 weight:NSFontWeightSemibold], NSColor.whiteColor, NSTextAlignmentCenter);
     caption([@"up " stringByAppendingString:durationText(_s.uptime_sec)],
             NSMakeRect(NSMaxX(o) + 8, o.origin.y + 7, NSMinX(m) - NSMaxX(o) - 18, 14), NSTextAlignmentRight);
     fillRound(m, 7, [NSColor.labelColor colorWithAlphaComponent:_hover.kind == HitOptions ? 0.16 : 0.08]);
@@ -676,7 +763,7 @@ static void twoRates(NSRect c, NSString *a, double av, NSColor *ac, NSString *b,
 
 // ── the app ─────────────────────────────────────────────────────────────────
 
-static NSString *const kId = @"io.github.1ay1.rockbottom.tray";
+static NSString *const kId = @RB_MAC_PREFS;
 
 @interface Tray : NSObject <NSApplicationDelegate, NSPopoverDelegate, PanelActions>
 - (instancetype)initWithExe:(NSString *)exe support:(NSString *)dir terminal:(NSString *)terminal;
@@ -691,7 +778,10 @@ static NSString *const kId = @"io.github.1ay1.rockbottom.tray";
     RbTraySnap _snap;
     BOOL _haveSnap, _asleep;
     NSString *_iconKey;
-    NSTimeInterval _closedAt, _openedRbAt;
+    double _iconLevel[3];         // what the dials in it show
+    int _iconHealth;
+    NSTimeInterval _iconAt;
+    NSTimeInterval _closedAt;
     dispatch_queue_t _queue;
     dispatch_source_t _timer;
     id _activity;
@@ -755,18 +845,23 @@ static NSString *const kId = @"io.github.1ay1.rockbottom.tray";
 }
 
 // Every second while the panel is open, every two behind the icon, every five
-// in Low Power Mode, and not at all while the screen is off.
+// in Low Power Mode, and not at all while the screen is off. Behind the icon
+// only one tick in ten seconds looks at the processes; the others read just
+// the levels the icon draws.
 - (void)reschedule {
     if (_timer) { dispatch_source_cancel(_timer); _timer = nil; }
     if (_asleep) return;
-    const double period = _popover.shown ? 1 : self.lowPower ? 5 : 2;
+    const BOOL open = _popover.shown, gpu = self.style == IconMeters;
+    const double period = open ? 1 : self.lowPower ? 5 : 2;
+    const int every = open ? 1 : self.lowPower ? 2 : 5;
     _timer = dispatch_source_create(DISPATCH_SOURCE_TYPE_TIMER, 0, 0, _queue);
     dispatch_source_set_timer(_timer, dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.3 * NSEC_PER_SEC)),
-                              (uint64_t)(period * NSEC_PER_SEC), (uint64_t)(period * 0.1 * NSEC_PER_SEC));
+                              (uint64_t)(period * NSEC_PER_SEC), (uint64_t)(period * (open ? 0.1 : 0.25) * NSEC_PER_SEC));
     __weak Tray *weak = self;
+    __block int tick = 0;
     dispatch_source_set_event_handler(_timer, ^{
         NSMutableData *d = [NSMutableData dataWithLength:sizeof(RbTraySnap)];
-        rb_tray_sample(d.mutableBytes);
+        rb_tray_sample(d.mutableBytes, open, tick++ % every == 0, gpu);
         dispatch_async(dispatch_get_main_queue(), ^{ [weak took:d]; });
     });
     dispatch_resume(_timer);
@@ -774,6 +869,7 @@ static NSString *const kId = @"io.github.1ay1.rockbottom.tray";
 
 - (void)took:(NSData *)d {
     memcpy(&_snap, d.bytes, sizeof _snap);
+    if (!_haveSnap) _iconKey = nil;   // so far it stood for nothing
     _haveSnap = YES;
     [self refreshIcon];
     if (_popover.shown) [self refreshPanel];
@@ -790,20 +886,47 @@ static NSString *const kId = @"io.github.1ay1.rockbottom.tray";
 }
 
 - (void)refreshIcon {
-    // Redraw only when the picture changes. The history graph moves on every
-    // sample; the other styles often don't.
+    // Only when the picture visibly changes, and then not at every tick: for
+    // any change of the item macOS draws it again for every menu bar there is,
+    // ~7 ms, many times what a light sample costs. Trouble shows at once.
     const double mem = _snap.mem_total ? (double)_snap.mem_used / (double)_snap.mem_total : 0;
+    const double level[3] = {_snap.cpu, mem, _snap.gpu};
     NSString *key = nil;
     switch (self.style) {
         case IconNumbers: key = [NSString stringWithFormat:@"n%d %@ %@", _snap.health, pctText(_snap.cpu), pctText(mem)]; break;
-        case IconMeters:  key = [NSString stringWithFormat:@"m%d %.0f %.0f %.0f", _snap.health, _snap.cpu * 28, mem * 28, _snap.gpu * 28]; break;
+        case IconMeters: {   // from what is drawn, so a level on the edge of a step doesn't flicker
+            BOOL moved = NO;
+            for (int i = 0; i < 3; ++i) moved |= fabs(level[i] - _iconLevel[i]) >= 0.05;
+            key = moved ? @"m moved" : @"m";
+            break;
+        }
         case IconNetwork: key = [NSString stringWithFormat:@"r%d %@ %@", _snap.health, rateText(_snap.net_rx), rateText(_snap.net_tx)]; break;
-        default: break;
+        case IconLogo:    key = [NSString stringWithFormat:@"l%d", _snap.health]; break;
+        default: {   // to the half pixel each bar is drawn to
+            NSMutableString *k = [NSMutableString stringWithFormat:@"g%d %.0f", _snap.health, mem * 28];
+            for (int i = MAX(0, _snap.cpu_hist_len - 9); i < _snap.cpu_hist_len; ++i) [k appendFormat:@" %.0f", MIN(MAX(_snap.cpu_hist[i], 0), 1) * 28];
+            key = k;
+            break;
+        }
     }
-    if (!key || ![_iconKey isEqualToString:key]) _item.button.image = statusImage(self.style, &_snap);
-    _iconKey = key;
+    const NSTimeInterval now = NSProcessInfo.processInfo.systemUptime;
+    const BOOL same = [_iconKey isEqualToString:key] && now - _iconAt < 30;   // the tooltip's sake
+    if (_iconKey && _snap.health == _iconHealth && (same || now - _iconAt < 3.5)) return;
+    _item.button.image = statusImage(self.style, &_snap);
+    _iconKey = self.style == IconMeters ? @"m" : key;
+    memcpy(_iconLevel, level, sizeof level);
+    _iconHealth = _snap.health;
+    _iconAt = now;
+    [self refreshTip];
+}
+
+// The tooltip counts as a change too, and its rates never stand still: so it
+// goes with the icon, which makes it free.
+- (void)refreshTip {
+    const double mem = _snap.mem_total ? (double)_snap.mem_used / (double)_snap.mem_total : 0;
     NSString *tip = !_haveSnap ? @"rockbottom" : [NSString stringWithFormat:@"%@\nCPU %@ \u00b7 Memory %@\n\u2193 %@  \u2191 %@",
                      str(_snap.headline), pctText(_snap.cpu), pctText(mem), rateText(_snap.net_rx), rateText(_snap.net_tx)];
+    if ([_item.button.toolTip isEqualToString:tip]) return;
     _item.button.toolTip = tip;
     _item.button.accessibilityLabel = [@"rockbottom. " stringByAppendingString:tip];
 }
@@ -845,7 +968,8 @@ static NSString *const kId = @"io.github.1ay1.rockbottom.tray";
 
 - (NSMenu *)optionsMenu {
     NSMenu *m = [NSMenu new];
-    [self add:@"Open rockbottom" to:m does:@selector(openRbItem:)];
+    [self add:@"Open Rockbottom" to:m does:@selector(openWindowItem:)];
+    [self add:@"Open in Terminal" to:m does:@selector(openRbItem:)];
     [m addItem:NSMenuItem.separatorItem];
     NSMenu *styles = [NSMenu new];
     for (NSInteger s = 0; s < IconStyleCount; ++s) {
@@ -862,16 +986,35 @@ static NSString *const kId = @"io.github.1ay1.rockbottom.tray";
     [self add:@"Start at Login" to:m does:@selector(toggleLogin:)].state =
         [NSFileManager.defaultManager fileExistsAtPath:self.agentPath] ? NSControlStateValueOn : NSControlStateValueOff;
     [m addItem:NSMenuItem.separatorItem];
-    [self add:@"Quit rockbottom" to:m does:@selector(quit:)];
+    [self add:@"About Rockbottom" to:m does:@selector(aboutItem:)];
+    [self add:@"Quit Rockbottom" to:m does:@selector(quit:)].keyEquivalent = @"q";
     return m;
 }
 
-- (void)openRbItem:(id)sender { [self openRbFiltered:nil]; }
-- (void)quit:(id)sender { [NSApp terminate:nil]; }
+- (void)openWindow:(NSString *)where {
+    [_popover close];
+    if (!rb_tray_open_window(where.UTF8String)) [self report:@"Couldn't open Rockbottom." because:@"The program may have been moved. Start it again with rb --tray."];
+}
+// Rockbottom.app opened while only this item runs from it: they want the window.
+- (BOOL)applicationShouldHandleReopen:(NSApplication *)a hasVisibleWindows:(BOOL)v { [self openWindow:@""]; return NO; }
+- (void)openWindowItem:(id)sender { [self openWindow:@""]; }
+- (void)aboutItem:(id)sender { [self openWindow:@"about"]; }
+- (void)openRbItem:(id)sender {
+    [_popover close];
+    rb_mac_open_terminal(_exe, _dir, ^(NSString *why) { [self report:@"Couldn't open a terminal." because:why]; });
+}
+// All of it: the window is asked to close, as by its own button, then this goes.
+- (void)quit:(id)sender {
+    [_popover close];
+    const int pid = rb_tray_window_pid();
+    if (pid > 1 && ![[NSRunningApplication runningApplicationWithProcessIdentifier:pid] terminate]) (void)kill(pid, SIGTERM);
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)((pid > 1 ? 0.3 : 0) * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{ [NSApp terminate:nil]; });
+}
 - (void)pickStyle:(NSMenuItem *)i {
     [_prefs setInteger:i.tag forKey:@"icon"];
     _iconKey = nil;
     [self refreshIcon];
+    [self reschedule];   // only one style needs the GPU read
 }
 - (void)toggleLogin:(NSMenuItem *)i { [self setStartAtLogin:i.state != NSControlStateValueOn]; }
 
@@ -898,66 +1041,6 @@ static NSString *const kId = @"io.github.1ay1.rockbottom.tray";
     NSError *err = nil;
     if (![want writeToURL:[NSURL fileURLWithPath:path] error:&err])
         [self report:@"Couldn't turn on Start at Login." because:err.localizedDescription ?: @"The launch agent couldn't be written."];
-}
-
-// ── opening rb ──
-
-- (BOOL)focusRunningRb {
-    int up[32];
-    char bundle[256];
-    const int n = rb_tray_find_tui(up, 32, bundle, sizeof bundle);
-    if (n < 0) return NO;
-    for (int i = 0; i < n; ++i) {
-        NSRunningApplication *app = [NSRunningApplication runningApplicationWithProcessIdentifier:up[i]];
-        if (app.activationPolicy == NSApplicationActivationPolicyRegular && app)
-            return [app activateWithOptions:NSApplicationActivateIgnoringOtherApps];
-    }
-    if (!bundle[0]) return NO;
-    NSRunningApplication *app = [NSRunningApplication runningApplicationsWithBundleIdentifier:str(bundle)].firstObject;
-    return [app activateWithOptions:NSApplicationActivateIgnoringOtherApps];
-}
-
-// The terminal rb was started from, if it can open a script. Otherwise nil:
-// whatever the user made the default for .command files.
-- (NSURL *)terminalFor:(NSURL *)script {
-    NSString *want = [_prefs stringForKey:@"terminal"];
-    if (!want.length) return nil;
-    NSArray<NSURL *> *apps = CFBridgingRelease(LSCopyApplicationURLsForURL((__bridge CFURLRef)script, kLSRolesAll));
-    for (NSURL *u in apps)
-        if ([[NSBundle bundleWithURL:u].bundleIdentifier isEqualToString:want]) return u;
-    return nil;
-}
-
-// A .command file is how macOS says "run this in a terminal". It needs no
-// Automation permission and works with any terminal that registers for it.
-- (void)openRbFiltered:(NSString *)filter {
-    [_popover close];
-    const NSTimeInterval now = NSProcessInfo.processInfo.systemUptime;
-    if (!filter && now - _openedRbAt < 3) return;   // a double click is one request
-    if (!filter && [self focusRunningRb]) return;
-    _openedRbAt = now;
-
-    NSString *(^quoted)(NSString *) = ^(NSString *s) {
-        return [NSString stringWithFormat:@"'%@'", [s stringByReplacingOccurrencesOfString:@"'" withString:@"'\\''"]];
-    };
-    NSMutableString *sh = [NSMutableString stringWithFormat:@"#!/bin/sh\ncd\nclear\nexec %@", quoted(_exe)];
-    if (filter) [sh appendFormat:@" %@", quoted([@"--filter=" stringByAppendingString:filter])];
-    [sh appendString:@"\n"];
-    NSString *path = [_dir stringByAppendingPathComponent:@"rockbottom.command"];
-    NSError *err = nil;
-    if (![sh writeToFile:path atomically:YES encoding:NSUTF8StringEncoding error:&err] ||
-        ![NSFileManager.defaultManager setAttributes:@{NSFilePosixPermissions : @0700} ofItemAtPath:path error:&err]) {
-        [self report:@"Couldn't open rockbottom." because:err.localizedDescription];
-        return;
-    }
-    NSURL *url = [NSURL fileURLWithPath:path], *app = [self terminalFor:url];
-    NSWorkspace *ws = NSWorkspace.sharedWorkspace;
-    NSWorkspaceOpenConfiguration *cfg = [NSWorkspaceOpenConfiguration configuration];
-    void (^done)(NSRunningApplication *, NSError *) = ^(NSRunningApplication *a, NSError *e) {
-        if (e) dispatch_async(dispatch_get_main_queue(), ^{ [self report:@"Couldn't open a terminal." because:e.localizedDescription]; });
-    };
-    if (app) [ws openURLs:@[ url ] withApplicationAtURL:app configuration:cfg completionHandler:done];
-    else [ws openURL:url configuration:cfg completionHandler:done];
 }
 
 // ── process actions ──
@@ -1023,7 +1106,7 @@ static NSString *const kId = @"io.github.1ay1.rockbottom.tray";
 }
 
 - (void)panelQuit:(RbTrayProc)p { [self end:p force:NO]; }
-- (void)panelOpenRb { [self openRbFiltered:nil]; }
+- (void)panelOpen:(NSString *)where { [self openWindow:where]; }
 - (void)panelClose { [_popover close]; }
 - (void)panelShowOptionsAt:(NSPoint)p inView:(NSView *)v {
     [[self optionsMenu] popUpMenuPositioningItem:nil atLocation:p inView:v];
@@ -1036,7 +1119,7 @@ static RbTrayProc procOf(NSMenuItem *i) {
 }
 - (void)quitItem:(NSMenuItem *)i { [self end:procOf(i) force:NO]; }
 - (void)forceItem:(NSMenuItem *)i { [self end:procOf(i) force:YES]; }
-- (void)inspectItem:(NSMenuItem *)i { RbTrayProc p = procOf(i); [self openRbFiltered:str(p.name)]; }
+- (void)inspectItem:(NSMenuItem *)i { [self openWindow:[NSString stringWithFormat:@"app:%d", procOf(i).pid]]; }
 - (void)revealItem:(NSMenuItem *)i {
     RbTrayProc p = procOf(i);
     [NSWorkspace.sharedWorkspace activateFileViewerSelectingURLs:@[ [NSURL fileURLWithPath:str(p.path)] ]];
@@ -1059,7 +1142,7 @@ static RbTrayProc procOf(NSMenuItem *i) {
         [self add:@"Force Quit\u2026" to:m does:@selector(forceItem:)].representedObject = d;
         [m addItem:NSMenuItem.separatorItem];
     }
-    [self add:@"Show in rockbottom" to:m does:@selector(inspectItem:)].representedObject = d;
+    [self add:@"Show in Rockbottom" to:m does:@selector(inspectItem:)].representedObject = d;
     if (p.path[0] == '/') {
         [self add:@"Show in Finder" to:m does:@selector(revealItem:)].representedObject = d;
         [self add:@"Copy Path" to:m does:@selector(copyItem:)].representedObject = d;
@@ -1112,7 +1195,7 @@ int rb_tray_ui_render(const char *dir) {
     @autoreleasepool {
         static RbTraySnap s;
         for (int i = 0; i < 12; ++i) {   // enough history for the graphs to have a shape
-            rb_tray_sample(&s);
+            rb_tray_sample(&s, true, true, true);
             [NSThread sleepForTimeInterval:0.15];
         }
         // An hour, or a stretch on battery, can't be sampled here, so the third
@@ -1164,7 +1247,7 @@ int rb_tray_ui_render(const char *dir) {
             });
         }
         // Icons: a row per health level, calm (template black) and alerting.
-        ok &= writePNG([str(dir) stringByAppendingPathComponent:@"icons.png"], NSMakeSize(230, 52),
+        ok &= writePNG([str(dir) stringByAppendingPathComponent:@"icons.png"], NSMakeSize(300, 52),
                        [NSAppearance appearanceNamed:NSAppearanceNameAqua], NSColor.whiteColor, ^{
             for (int row = 0; row < 2; ++row) {
                 RbTraySnap t = s;

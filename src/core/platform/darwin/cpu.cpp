@@ -38,6 +38,7 @@ void Sampler::read_static() {
 
     utsname u{};
     if (::uname(&u) == 0) kernel_ = std::string(u.sysname) + " " + u.release;
+    if (const std::string v = sys::trim(sysctl_str("kern.osproductversion")); !v.empty()) system_ = "macOS " + v;
 
     cpu_model_ = sys::trim(sysctl_str("machdep.cpu.brand_string"));
     if (cpu_model_.empty()) cpu_model_ = sys::trim(sysctl_str("hw.model"));

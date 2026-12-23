@@ -14,8 +14,10 @@ cmake --build build -j
 ```
 
 The `third_party/maya` submodule is required — a missing submodule is a
-configure-time fatal error, not a confusing compile failure. On macOS the build
-steers itself to Homebrew GCC (Apple Clang won't do `cxx_std_26`).
+configure-time fatal error, not a confusing compile failure. The window needs
+`third_party/mayag` as well; `-DRB_GUI=OFF` builds the terminal version alone
+(the default on Linux). On macOS the build steers itself to Homebrew GCC (Apple
+Clang won't do `cxx_std_26`).
 
 ## Testing
 

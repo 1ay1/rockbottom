@@ -18,44 +18,75 @@ template <class Pick>
     std::erase_if(apps, [&](const model::AppUse& a) { return weight_of(a) <= (by_memory ? 1e6 : 0.05); });
     std::sort(apps.begin(), apps.end(), [&](const auto& a, const auto& b) { return weight_of(a) > weight_of(b); });
 
-    // Past a point tiles are specks: keep the ones that can be read, and add
-    // the rest up into one that says how many it stands for.
-    const std::size_t cap = static_cast<std::size_t>(std::clamp(w * tall / 7000.0f, 6.0f, 48.0f));
-    int folded = 0;
-    if (apps.size() > cap) {
-        model::AppUse rest;
-        for (std::size_t i = cap - 1; i < apps.size(); ++i) { rest.cpu += apps[i].cpu; rest.mem += apps[i].mem; rest.procs += apps[i].procs; ++folded; }
-        apps.resize(cap - 1);
-        rest.name = std::to_string(folded) + " more";
-        apps.push_back(std::move(rest));
-        std::stable_sort(apps.begin(), apps.end(), [&](const auto& a, const auto& b) { return weight_of(a) > weight_of(b); });
+    // Only tiles that can be read. The rest are added up into one tile that
+    // says how many it stands for and is never drawn too small to say it.
+    double total = 0;
+    for (const auto& a : apps) total += weight_of(a);
+    const double smallest = total * std::clamp(3600.0 / std::max(1.0, static_cast<double>(w * tall)), 0.006, 0.2);
+    std::size_t keep = 0;
+    while (keep < apps.size() && keep < 40 && weight_of(apps[keep]) >= smallest) ++keep;
+    const std::vector<model::AppUse> all = std::move(apps);
+    if (keep + 1 == all.size()) keep = all.size();   // a rest of one is that one
+    // The rest comes last even when it outweighs what is before it: it isn't an
+    // app. It may end up a full-height column, so its floor is a width too.
+    const auto lay = [&](std::size_t n) {
+        apps.assign(all.begin(), all.begin() + static_cast<std::ptrdiff_t>(n));
+        if (n < all.size()) {
+            model::AppUse rest;
+            for (std::size_t i = n; i < all.size(); ++i) { rest.cpu += all[i].cpu; rest.mem += all[i].mem; rest.procs += all[i].procs; }
+            rest.name = "+" + std::to_string(all.size() - n);
+            apps.push_back(std::move(rest));
+        }
+        std::vector<double> weights;
+        for (const auto& a : apps) weights.push_back(a.pid == 0 ? std::max({weight_of(a), smallest * 1.4, total * std::min(0.2, 64.0 / std::max(1.0, static_cast<double>(w)))}) : weight_of(a));
+        return model::squarify(weights, w, tall);
+    };
+    constexpr float kSeam = 4;
+    auto tiles = lay(keep);
+    // Large enough can still be a sliver: those join the rest too.
+    const auto sliver = [&] {
+        for (std::size_t i = 0; i < apps.size(); ++i)
+            if (apps[i].pid != 0 && (tiles[i].w < 48 + kSeam || tiles[i].h < 20 + kSeam)) return true;
+        return false;
+    };
+    while (all.size() > 2 && keep > 1 && sliver()) {
+        keep = std::max<std::size_t>(1, keep == all.size() ? keep - 2 : keep - 1);
+        tiles = lay(keep);
     }
-    std::vector<double> weights;
-    for (const auto& a : apps) weights.push_back(weight_of(a));
-    const auto tiles = model::squarify(weights, w, tall);
 
     std::vector<Node> kids;
     kids.push_back((box() | size(w, tall)).build());
     for (std::size_t i = 0; i < apps.size(); ++i) {
         const auto& a = apps[i];
         const auto& r = tiles[i];
-        const float tw = r.w - 3, h_ = r.h - 3;
-        if (tw < 2 || h_ < 2) continue;
-        const float hot = static_cast<float>(std::clamp(a.cpu / 100.0, 0.0, 1.0));
-        const Tone base = a.pid == 0 ? t.surface_raised : mix(mix(t.surface, by_memory ? hue.mem : hue.cpu, 0.20f), heat(t, 0.55f + 0.45f * hot), 0.55f * hot);
-        std::vector<Node> label;
-        if (tw > 46 && h_ > 20) label.push_back(txt(a.name, tw > 150 && h_ > 60 ? Tier::body : Tier::small, t.text_primary, true));
-        if (tw > 60 && h_ > 40)
-            label.push_back(txt(by_memory ? humanize_bytes(a.mem) : ui::fmt::fixed1(a.cpu) + "%", Tier::small, t.text_secondary));
-        if (tw > 110 && h_ > 62)
-            label.push_back(txt((by_memory ? ui::fmt::fixed1(a.cpu) + "% cpu" : humanize_bytes(a.mem))
-                                    + (a.procs > 1 ? " \u00b7 " + std::to_string(a.procs) + " procs" : ""), Tier::fine, t.text_secondary));
-        auto tile = v(std::move(label)) | gap(1) | pad(4, 7) | size(tw, h_) | radius(5) | clip | bg(base) | absolute(r.x, r.y);
-        if (a.pid == 0) kids.push_back(std::move(tile).build());
-        else kids.push_back((std::move(tile) | hovered(bg(mix(base, t.text_primary, 0.16f))) | pointer_cursor
+        // seams between tiles, none at the outer edge
+        const float tw = r.w - (r.x + r.w < w - 1 ? kSeam : 0), h_ = r.h - (r.y + r.h < tall - 1 ? kSeam : 0);
+        if (tw < 3 || h_ < 3) continue;
+        const float hot = static_cast<float>(std::clamp(a.cpu / 200.0, 0.0, 1.0));
+        const Tone tone = a.pid == 0 ? t.text_disabled : load_tone(t, by_memory ? hue.mem : hue.cpu, 0.45f + 0.55f * hot);
+        const Tone base = wash(tone, a.pid == 0 ? 0.10f : 0.20f + 0.12f * hot);
+        const Tone quiet = legible(mix(base, t.text_primary, 0.72f), base, 4.5f);
+        const bool big = a.pid != 0 && tw > 112 && h_ > 84;
+        std::vector<Node> words;
+        if (tw > 40 && h_ > 19) words.push_back(txt(a.name, big ? Tier::body : Tier::small, t.text_primary, true));
+        const std::string figure = by_memory ? humanize_bytes(a.mem) : ui::fmt::core_pct(a.cpu);
+        if (tw > 40 && h_ > 44) words.push_back(txt(figure, big ? Tier::title : Tier::small, big ? legible(tone, base, 4.5f) : quiet, big));
+        if (tw > 120 && h_ > 66)
+            words.push_back(txt((by_memory ? ui::fmt::core_pct(a.cpu) + " CPU" : humanize_bytes(a.mem))
+                                    + (a.procs > 1 ? ", " + std::to_string(a.procs) + " processes" : ""), Tier::fine, quiet));
+        auto tile = v(std::move(words)) | gap(2) | pad(big ? 10.0f : h_ < 32 ? 1.0f : 6.0f, big ? 12.0f : tw < 48 ? 4.0f : 8.0f) | size(tw, h_) | radius(std::min(t.rounded(6), h_ / 2)) | clip
+                  | linear_gradient(base, wash(tone, a.pid == 0 ? 0.05f : 0.07f + 0.08f * hot), {0.0f, 0.0f}, {1.0f, 1.0f})   // lit from the corner the name is in
+                  | border(t.stroke(1), wash(tone, a.pid == 0 ? 0.20f : 0.42f)) | absolute(r.x, r.y);
+        // no transition on a tile: its colour follows the load, so every sample would
+        // fade a dozen of them, seven frames where one will do
+        if (a.pid == 0)
+            kids.push_back((std::move(tile) | hovered(bg(wash(t.text_primary, 0.14f)), border_color(t.text_disabled)) | pointer_cursor | label("The rest")
+                             | tooltip("Show all " + std::to_string(all.size()) + " apps") | id_of("tile-rest") | on_click(pick(0))).build());
+        else kids.push_back((std::move(tile) | hovered(bg(wash(tone, 0.40f)), border_color(tone)) | pointer_cursor | label(a.name)
+                             | tooltip(a.name + ": " + ui::fmt::core_pct(a.cpu) + " CPU, " + humanize_bytes(a.mem))
                              | id_of("tile", static_cast<std::size_t>(a.pid)) | on_click(pick(a.pid))).build());
     }
-    if (apps.empty()) kids.push_back((h(node(txt("measuring\u2026", Tier::small, t.text_disabled))) | absolute(8, 8)).build());
+    if (apps.empty()) kids.push_back((h(node(txt("Measuring\u2026", Tier::small, t.text_disabled))) | absolute(8, 8)).build());
     return (z(std::move(kids)) | size(w, tall)).build();
 }
 

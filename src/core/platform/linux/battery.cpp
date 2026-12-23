@@ -6,6 +6,7 @@
 #include "procfs.hpp"
 #include "termux.hpp"
 
+#include <cmath>
 #include <cstdlib>
 #include <dirent.h>
 #include <string>
@@ -78,6 +79,7 @@ void Sampler::sample_battery(Battery& b) {
             b.percent = std::atoi(cap.c_str());
             std::string status = trim(first_line(slurp(base + "/status")));
             b.charging = (status == "Charging" || status == "Full");
+            if (b.charging || status == "Not charging") b.plug = "AC";
             // Battery temp is exposed in deci-Celsius on many Linux platforms.
             std::string t = first_line(slurp(base + "/temp"));
             if (!t.empty()) b.temp_c = std::atoi(t.c_str()) / 10.0f;
@@ -92,6 +94,21 @@ void Sampler::sample_battery(Battery& b) {
             // voltage_now is microvolts in both the charge_* and energy_* ABIs.
             std::string volt = first_line(slurp(base + "/voltage_now"));
             if (!volt.empty()) b.voltage_v = std::atof(volt.c_str()) / 1e6;
+            // Charge (µAh) or energy (µWh), whichever ABI the driver speaks:
+            // both ratios below come out the same.
+            for (const std::string kind : {"/charge_", "/energy_"}) {
+                const auto figure = [&](const char* what) { return std::atof(first_line(slurp(base + kind + what)).c_str()); };
+                const double full = figure("full"), design = figure("full_design"), now = figure("now");
+                if (full <= 0) continue;
+                if (design > 0) b.capacity_pct = static_cast<int>(full / design * 100 + 0.5);
+                const double rate = std::abs(std::atof(first_line(slurp(base + (kind == "/charge_" ? "/current_now" : "/power_now"))).c_str()));
+                const double to_go = b.charging ? full - now : now;
+                if (rate > 0 && to_go > 0 && b.plug.empty() == !b.charging) {
+                    const double minutes = to_go / rate * 60;
+                    if (minutes >= 1 && minutes < 48 * 60) b.minutes_left = static_cast<int>(minutes);
+                }
+                break;
+            }
             ::closedir(d);
             return;
         }

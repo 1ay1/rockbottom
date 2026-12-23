@@ -192,16 +192,36 @@ struct Config {
             return std::string(
                 "rockbottom — a calmer system monitor\n\n"
                 "usage: rb [options]\n\n"
+#if RB_HAS_GUI
+                "  (nothing)         open the window, with an icon in the menu bar or tray\n"
+                "                    that stays when it is closed; without a screen (ssh,\n"
+                "                    a console), the terminal version\n"
+                "  --tui             the terminal version, right here\n"
+#if MAYA_PLATFORM_MACOS
+                "  --install-app     add Rockbottom to your Applications\n"
+#endif
+                "\nboth:\n"
+#endif
                 "  --sort=KEY        cpu|mem|io|pid|name|port   (default: cpu)\n"
                 "  --tree            open in the flow-tree view\n"
-                "  --flat            open in the flat list view (default)\n"
-                "  --refresh=MS      sample cadence 250..5000ms  (default: 1000)\n"
                 "  --filter=QUERY    startup filter, e.g. --filter='cpu:>5'\n"
                 "  --theme=NAME      color theme, 616 from maya's registry (native,\n"
                 "                    Catppuccin Mocha, Gruvbox Dark, TokyoNight, Nord,\n"
                 "                    Dracula, …). Matched loosely: --theme=cmocha works.\n"
                 "  --themes          list every theme name, one per line\n"
+#if RB_HAS_GUI
+                "\nthe window:\n"
+                "  --show=PLACE      open on overview, cpu, memory, …, about or pid:N\n"
+                "  --zoom N          text size, 0.8 to 1.8\n"
+                "  --png DIR         draw every page to DIR and exit\n"
+                "\nthe terminal version:\n"
+#endif
+                "  --flat            open in the flat list view (default)\n"
+                "  --refresh=MS      sample cadence 250..5000ms  (default: 1000)\n"
                 "  --no-config       ignore ~/.config/rockbottom/config this run\n"
+#if RB_HAS_GUI
+                "\nprint something and leave:\n"
+#endif
                 "  --topology        print the detected CPU topology and exit\n"
 
                 "  --bench           time the sampler and exit (no UI)\n"
@@ -214,7 +234,7 @@ struct Config {
                 "                    to open rb, right-click for processes and options\n"
                 "  --no-tray         open rb without starting the tray icon\n"
 #elif MAYA_PLATFORM_MACOS
-                "  --tray            put rb in the menu bar: a live icon, a panel with\n"
+                "  --tray            only the menu-bar item, no window: a live icon, a panel with\n"
                 "                    CPU, memory, GPU, network, disk, battery and the\n"
                 "                    top apps; right-click for options\n"
 #endif
@@ -230,6 +250,7 @@ struct Config {
             };
             if (a == "-h" || a == "--help")    { exit_msg = usage(); exit_ok = true; return false; }
             if (a == "-v" || a == "--version") { exit_msg = std::string(kVersionLine) + "\n"; exit_ok = true; return false; }
+            if (a == "--tui") { continue; }          // decided in src/main.cpp
             if (a == "--tree") { c.tree = true; continue; }
             if (a == "--flat") { c.tree = false; continue; }
             if (a == "--no-config") { continue; }   // handled before load in main

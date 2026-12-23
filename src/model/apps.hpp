@@ -58,6 +58,17 @@ inline std::vector<AppUse> group_apps(const std::vector<ProcInfo>& procs) {
     return out;
 }
 
+// Every process of the app `p` is part of, by pid; empty when it isn't part of
+// one. The same rule group_apps adds them up by.
+inline std::vector<int> pids_of_app(const std::vector<ProcInfo>& procs, const ProcInfo& p) {
+    std::vector<int> out;
+    const std::string_view bundle = bundle_of_command(p.cmd);
+    if (bundle.empty()) return out;
+    for (const ProcInfo& q : procs) if (q.pid > 1 && bundle_of_command(q.cmd) == bundle) out.push_back(q.pid);
+    std::sort(out.begin(), out.end());
+    return out;
+}
+
 struct Tile { float x = 0, y = 0, w = 0, h = 0; };
 
 // Squarified treemap (Bruls, Huizing, van Wijk): rectangles whose areas are

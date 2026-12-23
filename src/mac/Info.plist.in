@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- Linked into rb itself, so the menu bar calls the window by its name even
+     when it was started from a bare binary and not from Rockbottom.app. -->
+<plist version="1.0"><dict>
+  <key>CFBundleName</key><string>Rockbottom</string>
+  <key>CFBundleIdentifier</key><string>io.github.1ay1.rockbottom</string>
+  <key>CFBundleShortVersionString</key><string>@PROJECT_VERSION@</string>
+  <key>CFBundleVersion</key><string>@PROJECT_VERSION@</string>
+  <key>NSHighResolutionCapable</key><true/>
+  <key>NSSupportsAutomaticGraphicsSwitching</key><true/>
+</dict></plist>

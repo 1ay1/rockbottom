@@ -123,6 +123,26 @@ public:
     void set_want_ports(bool on) { want_ports_.store(on, std::memory_order_relaxed); }
     void set_want_accounts(bool on) { want_accounts_.store(on, std::memory_order_relaxed); }
 
+    // For something that shows only a few levels most of the time (a menu-bar
+    // icon): read CPU, memory and network, and leave out what costs: the walk
+    // over every process, per-core clocks, sensors, disks. Those parts of the
+    // Snapshot are then old or empty, and there is no verdict. The next full
+    // sample measures them over the whole time since the last one. `gpu`:
+    // the GPU's level is shown too.
+    void set_gauges_only(bool on, bool gpu = false) {
+        gauges_only_.store(on, std::memory_order_relaxed);
+        gauges_gpu_.store(gpu, std::memory_order_relaxed);
+    }
+
+    // How often temperatures are read, 2 s unless told otherwise. On a Mac it
+    // is ~25 ms of round trips to the SMC, ten times all the rest.
+    void set_sensor_period(std::chrono::milliseconds t) { sensor_ms_.store(static_cast<int>(t.count()), std::memory_order_relaxed); }
+
+    // Whether anyone shows how worn the battery is. On macOS only
+    // system_profiler knows the figure System Settings gives, and that is a
+    // process to start (~0.15 s, at most once an hour).
+    void set_want_battery_health(bool on) { want_battery_health_.store(on, std::memory_order_relaxed); }
+
     // Static machine facts, populated once in the constructor.
     int         ncpu() const { return ncpu_; }
     Bytes       ram_total() const { return ram_total_; }
@@ -359,7 +379,14 @@ private:
     std::atomic<bool>                     want_disk_{false}; // users pane open → scan homes
     std::atomic<bool>                     want_gpu_procs_{false}; // gpu pane open → per-proc gpu table
     std::atomic<bool>                     want_ports_{true};      // ports + connections read by someone
+    std::atomic<bool>                     gauges_only_{false}, gauges_gpu_{false};
+    std::atomic<int>                      sensor_ms_{2000};
+    std::chrono::steady_clock::time_point disk_io_time_{};        // when disk I/O was last read
     std::atomic<bool>                     want_accounts_{true};   // accounts + sessions read by someone
+    std::atomic<bool>                     want_battery_health_{false};
+    bool                                  battery_health_asked_ = false;   // sampler thread only
+    int                                   battery_capacity_ = 0;      // darwin: the last answer
+    std::chrono::steady_clock::time_point battery_capacity_at_{};     //         and when we asked
     bool                                  gpu_procs_wanted_ = false; // last value seen, sampler thread only
 
     // ── Wall-clock throttles for SLOW-CHANGING collectors ──
@@ -393,7 +420,7 @@ private:
     Wireless                              wireless_cache_{};
 
     // ── Static facts (once) ──
-    std::string hostname_, kernel_, cpu_model_;
+    std::string hostname_, kernel_, system_, cpu_model_;
     int         ncpu_ = 1;
     long        clk_tck_ = 100;
     long        page_size_ = 4096;

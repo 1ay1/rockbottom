@@ -20,7 +20,9 @@
 // Run: cmake --build build --target rb_core_tests && ./build/rb_core_tests
 
 #include "../src/core/metrics.hpp"
+#include "../src/entry.hpp"
 #include "../src/core/units.hpp"
+#include "../src/core/platform/common/sys_util.hpp"
 #include "../src/core/sampler.hpp"
 #include "../src/model/proc_query.hpp"
 #include "../src/model/proc_order.hpp"
@@ -30,6 +32,7 @@
 #include "../src/model/apps.hpp"
 #include "../src/model/drain.hpp"
 #include "../src/model/hour.hpp"
+#include "../src/model/readings.hpp"
 
 #include <cmath>
 #include <cstdio>
@@ -158,6 +161,106 @@ void test_app_group() {
           !is_physical_interface("lo0"), "tunnels, bridges and loopback don't count traffic twice");
 }
 
+// One binary, two faces: which one a command line asks for.
+void test_faces() {
+    using enum rockbottom::Face;
+    section("faces — the window or the terminal");
+    const auto face = [](std::vector<std::string_view> args, bool screen = true) { return rockbottom::face_for(args, screen); };
+    check(face({}) == Window && face({}, false) == Terminal, "rb is the window, and the terminal where there is no screen");
+    check(face({"--tui"}) == Terminal && face({"--filter=x", "--tui"}) == Terminal, "--tui is the terminal, wherever it stands");
+    check(face({"--sort=mem", "--tree"}) == Window && face({"--sort=mem"}, false) == Terminal, "what both understand doesn't decide");
+    check(face({"--png", "/tmp", "--size", "800", "600"}, false) == Window, "drawing to a file needs no screen");
+    check(face({"--show=cpu", "--zoom", "1.2"}, false) == Terminal && face({"--show=cpu"}) == Window, "without a screen it is the terminal, whatever was asked of the window");
+    check(face({"--window"}, false) == Window, "unless it is insisted on");
+    check(rockbottom::without_window_args({"--show=cpu", "--sort=mem", "--zoom", "1.2", "--theme", "nord", "--tree"}) == std::vector<std::string_view>{"--sort=mem", "--tree"},
+          "and then the terminal isn't asked for what only a window can do");
+    check(face({"--refresh=500"}) == Terminal && face({"--selfcheck"}) == Terminal && face({"--tray"}) == Terminal, "the terminal's own options stay its own");
+    check(face({"--help"}) == Terminal && face({"--nonsense"}) == Terminal && face({"--window", "--nonsense"}) == Terminal, "help and mistakes go to the parser that explains them");
+}
+
+// model/readings.hpp: the sentence matches the numbers, and the worst is first.
+void test_readings() {
+    using namespace rockbottom::model;
+    section("readings — what the numbers mean");
+    constexpr std::uint64_t G = 1024ull * 1024 * 1024;
+    Snapshot s;
+    s.cpu.logical = 8;
+    s.cpu.loadavg = {1.0, 1.0, 1.0};
+    check(read_cpu(s)[0].level == Health::Calm, "an idle cpu is calm");
+    s.cpu.temp_c = 96;
+    check(read_cpu(s)[0].level == Health::Critical, "an overheating cpu is not called headroom");
+    s.cpu.temp_c = 85;
+    check(read_cpu(s)[0].level == Health::Stressed, "a hot one is a warning, as on the sensors page");
+    for (const auto& r : read_cpu(s)) check(r.text != "Plenty of headroom", "a hot cpu makes no claim of headroom");
+    s.cpu.temp_c = 0;
+    s.cpu.loadavg[0] = 24;
+    check(read_cpu(s)[0].level == Health::Calm, "a high load with idle cores is the past, not a queue");
+    s.dstate = 2;
+    check(read_cpu(s)[0].level == Health::Busy, "unless tasks are blocked on storage");
+    s.dstate = 0;
+    s.cpu.total = Ratio{1.0};
+    check(read_cpu(s)[0].level == Health::Stressed, "load of three per core is stressed");
+    s.cpu.throttle.events = 3;
+    check(read_cpu(s)[0].level == Health::Critical, "heat throttling outranks a long queue");
+    s.cpu.throttle = {};
+    s.cpu.throttle.smu_causes = cause_bit(ThrottleCause::PowerFast);
+    check(read_cpu(s)[0].level == Health::Stressed, "a power limit is not reported as heat");
+
+    s.mem.total = Bytes{16 * G};
+    s.mem.available = Bytes{10 * G};
+    s.mem.swap_total = Bytes{4 * G};
+    check(read_memory(s)[0].level == Health::Calm, "10 of 16 GB available is calm");
+    s.mem.swap_in = ByteRate{1e6};
+    check(read_memory(s)[0].level == Health::Busy, "swapping with memory to spare is only busy");
+    s.mem.available = Bytes{1 * G};
+    check(read_memory(s)[0].level == Health::Critical, "swapping with none left is critical");
+
+    DiskInfo d;
+    d.mount = "/Volumes/Installer";
+    d.total = Bytes{100 * G};
+    d.used = Bytes{99 * G};
+    d.read_only = true;
+    s.disks = {d};
+    check(read_disk(s)[0].level == Health::Calm, "a full read-only image is not a problem");
+    s.disks[0].read_only = false;
+    check(read_disk(s)[0].level == Health::Critical, "a full writable disk is");
+    s.disks[0].mount = "/";
+    s.disks[0].read_only = true;
+    check(read_disk(s)[0].level == Health::Critical, "so is a full system volume, though macOS seals it read-only");
+    check(read_all(s).level == Health::Critical, "a calm verdict doesn't hide a full disk");
+    s.verdict = {Health::Critical, "Out of memory", ""};
+    check(read_all(s).text == "Out of memory", "an equally bad verdict keeps the headline");
+    s.verdict = {};
+    check(latency_text(0.12) == "120 \u00b5s" && latency_text(4.8) == "4.8 ms", "latency picks its unit");
+
+    check(read_network(s, {})[0].text == "Offline", "no interface up is offline");
+    NetIface n;
+    n.name = "en0";
+    n.up = true;
+    s.nets = {n};
+    std::vector<float> traffic(20, 1000.0f);
+    check(read_network(s, traffic)[0].text == "Quiet", "a trickle is quiet");
+    traffic.back() = 9e6f;
+    check(read_network(s, traffic)[0].text == "Traffic just jumped", "a burst is called out");
+
+    Sensor hot;
+    hot.label = "SSD";
+    hot.temp_c = 60;
+    hot.crit_c = 65261;   // what some drives really report
+    check(sensor_ceiling(hot) == 95.0f, "an absurd limit is ignored");
+    s.sensors = {hot};
+    check(read_sensors(s)[0].level == Health::Calm, "60 degrees is not hot");
+
+    ProcInfo a, b;
+    a.pid = 1; a.cpu = 90; a.state = 'R';
+    b.pid = 2; b.cpu = 5;  b.state = 'D';
+    const std::vector<ProcInfo> all = {a, b};
+    check(standing(a, all).cpu == 1 && standing(b, all).cpu == 2, "rank by cpu");
+    check(!read_process(b, all).empty() && read_process(b, all)[0].text == "Blocked", "a blocked process says so");
+    b.state = 'S';
+    check(read_process(b, all).empty(), "an ordinary process has nothing to report");
+}
+
 void test_apps() {
     section("apps — grouping and treemap");
     using namespace rockbottom::model;
@@ -179,6 +282,17 @@ void test_apps() {
           "an app is the sum of its processes");
     check(apps.size() == 3 && apps[0].pid == 11 && apps[1].pid == 12, "and points at its heaviest one");
     check(apps.size() == 3 && apps[2].name == "open", "an .app that is only an argument isn't the program");
+
+    {
+        const std::vector<ProcInfo> all = {
+            proc(21, "Helper", "/Applications/A.app/Contents/Frameworks/H.app/Contents/MacOS/Helper", 1, 1),
+            proc(20, "A", "/Applications/A.app/Contents/MacOS/A", 1, 1),
+            proc(22, "Helper", "/Applications/B.app/Contents/Frameworks/H.app/Contents/MacOS/Helper", 1, 1),
+            proc(23, "zsh", "-zsh", 1, 1),
+        };
+        check(pids_of_app(all, all[0]) == std::vector<int>{20, 21}, "an app's processes, not another app's helper of the same name");
+        check(pids_of_app(all, all[3]).empty(), "a plain command is part of no app");
+    }
 
     const std::vector<double> v{6, 6, 4, 3, 2, 2, 1};
     const auto tiles = squarify(v, 600, 400);
@@ -227,6 +341,52 @@ void test_tray_hour() {
 
     h.add(1500 + 3600, 0.1, {});
     check(h.at(0) == nullptr && h.at(now) && h.at(now)->napps == 0, "after an hour it is forgotten");
+
+    // The menu-bar icon looks at the processes only every ten seconds.
+    Hour sparse;
+    for (int t = 9000; t <= 9600; t += 10) sparse.add(t, 0.5, {{"/a", "Steady", 50}});
+    bool whole = true;
+    for (int i = now - 38; i <= now; ++i) whole = whole && sparse.at(i) && near(sparse.at(i)->cpu, 0.5) && near(sparse.at(i)->apps[0].cpu, 50);
+    check(whole, "a look every ten seconds still fills every slot, with the right figures");
+
+    // Handed to a window that opened later, whose own records start at 6000 s.
+    Hour watched, late;
+    for (int t = 5000; t <= 6010; ++t) watched.add(t, t < 5500 ? 0.9 : 0.1, {{"/b", "Tab\there", 300}});
+    late.add(6008, 0.4, {});
+    late.add(6010, 0.4, {{"/n", "Mine", 80}});
+    const std::string packed = watched.pack();
+    late.merge(packed, 6010);
+    check(late.at(now - 60) && near(late.at(now - 60)->cpu, 0.9) && late.at(now - 60)->apps[0].name == "Tab here" && near(late.at(now - 60)->apps[0].cpu, 300),
+          "another one's past is taken over, apps and all");
+    check(late.at(now) && near(late.at(now)->cpu, 0.1), "of a moment both saw, the longer look stands");
+    late.add(6012, 0.4, {});
+    check(late.at(now) && near(late.at(now)->cpu, 0.1), "and a shorter one of its own doesn't undo that");
+    for (int t = 6013; t <= 6040; ++t) late.add(t, 0.4, {});
+    check(late.at(now) && near(late.at(now)->cpu, 0.4), "new moments are its own again");
+
+    Hour wary;
+    wary.add(6008, 0.4, {});
+    wary.add(6010, 0.4, {});
+    for (const char* junk : {"", "rb-hour 2\n399\t150\t900\n", "rb-hour 1\n399\t150\t900", "rb-hour 1\nx\ty\tz\n\n\t\t\n",
+                             "rb-hour 1\n-5\t150\t900\n99999\t150\t900\n1\t150\t900\n399\t150\t9000\n399\t0\t500\n"})
+        wary.merge(junk, 6010);
+    bool untouched = true;
+    for (int i = 0; i < now; ++i) untouched &= wary.at(i) == nullptr;
+    check(untouched && near(wary.at(now)->cpu, 0.4), "nonsense, the future and the long gone are left out");
+}
+
+void test_whole_name() {
+    section("names — what the kernel cut short");
+    using rockbottom::sys::whole_name;
+    check(whole_name("Google Chrome Helper (Renderer", "/A/Google Chrome Helper (Renderer)") == "Google Chrome Helper (Renderer)", "the rest comes from the file");
+    check(whole_name("gnome-terminal-", "/usr/libexec/gnome-terminal-server") == "gnome-terminal-server", "on Linux too");
+    check(whole_name("Isolated Web Co", "/usr/lib/firefox/firefox") == "Isolated Web Co", "a name it gave itself stands");
+    check(whole_name("kworker/u16:3-e", "") == "kworker/u16:3-e" && whole_name("", "/bin/sh").empty(), "nothing to go by, nothing changed");
+
+    using rockbottom::ui::fmt::core_pct;
+    using rockbottom::ui::fmt::minutes_text;
+    check(core_pct(0) == "0%" && core_pct(0.04) == "0%" && core_pct(0.4) == "0.4%" && core_pct(88.31) == "88.3%" && core_pct(99.96) == "100%" && core_pct(520) == "520%", "a load keeps its tenth only where it says something");
+    check(minutes_text(45) == "45 min" && minutes_text(182) == "3h 02m", "minutes read as a wait");
 }
 
 void test_tray_drain() {
@@ -916,6 +1076,16 @@ void test_kill_plan() {
         check(sub.size() == 1, "a self-parented process plans exactly itself");
     }
 
+    // ending_risk: what the window warns about before anything is ended.
+    {
+        check(ending_risk(mkproc(1, 0, "systemd", 0.1, kMiB)).level == 2, "pid 1 takes the machine down");
+        check(ending_risk(mkproc(1, 0, "anything", 0.1, kMiB)).level == 2, "whatever pid 1 is called");
+        check(ending_risk(mkproc(300, 1, "WindowServer", 9.0, kMiB)).level == 2, "the window server takes the session down");
+        check(ending_risk(mkproc(301, 1, "Finder", 1.0, kMiB)).level == 1, "Finder comes back, which is good to know");
+        check(ending_risk(mkproc(302, 1, "clang", 99.0, kMiB)).level == 0, "a compiler is nobody's session");
+        check(ending_risk(mkproc(303, 1, "Docker", 9.0, kMiB)).level == 0, "a name that only starts like one is not it");
+    }
+
     // describe_outcome: the wording is the user's only evidence of what
     // happened, so the signal-specific verbs are pinned. Saying "killed" for a
     // SIGTERM the process ignored would be a lie the UI tells constantly.
@@ -1451,7 +1621,10 @@ int main() {
     std::printf("\x1b[1mrockbottom core logic tests\x1b[0m\n");
     test_app_group();
     test_apps();
+    test_faces();
+    test_readings();
     test_tray_hour();
+    test_whole_name();
     test_tray_drain();
     test_units();
     test_proc_query();

@@ -9,12 +9,13 @@
 //            stock bitmap, so it is crisp at 100–300% scaling.
 //   tooltip  health, CPU, RAM and the top process (or the verdict, when the
 //            machine is in trouble).
-//   click    opens rb in the user's default terminal, or brings the window
-//            it opened before back to the front instead of stacking copies.
+//   click    opens the window, or brings it back to the front. In a build
+//            without one, rb in the user's default terminal.
 //   menu     live CPU/load, memory, GPU, network and disk; the busiest
 //            processes (and a Memory hogs submenu), each with End task,
 //            Open file location and Copy command line; the icon style;
-//            "Start with Windows", Exit. Follows the system's dark mode.
+//            "Start with Windows", Quit, which closes the window too. Follows
+//            the system's dark mode.
 //   styles   CPU history + memory gauge, CPU % as a number, or CPU / memory
 //            / GPU meters (remembered in HKCU\Software\rockbottom).
 //   quiet    never a notification or toast: the icon is the status. A
@@ -78,7 +79,7 @@ constexpr UINT_PTR kTimerId   = 1;
 constexpr UINT     kSampleMs  = 2000;
 
 enum : UINT { kCmdOpen = 100, kCmdAutostart, kCmdExit,
-              kCmdStyleGraph, kCmdStyleNumber, kCmdStyleMeters,
+              kCmdStyleGraph, kCmdStyleNumber, kCmdStyleMeters, kCmdTerminal,
               kCmdProcBase = 1000 };   // + index * 4 + ProcAction
 enum ProcAction : UINT { kActEnd = 0, kActLocate = 1, kActCopy = 2 };
 constexpr wchar_t kStylePref[] = L"TrayIconStyle";
@@ -706,12 +707,44 @@ struct Tray {
         return guid[0] != L'\0';
     }
 
+    // What a click opens: the window, in a build that has it.
+#if RB_HAS_GUI
+    static HWND running_window() { return ::FindWindowW(L"mayag.window", L"Rockbottom"); }
+
+    void open() {
+        if (const HWND w = running_window()) {
+            if (::IsIconic(w)) ::ShowWindow(w, SW_RESTORE);
+            ::SetForegroundWindow(w);
+            return;
+        }
+        if (clock_t_::now() - last_launch < std::chrono::seconds(3)) return;   // a double click is one request
+        std::wstring cmd = L"\"" + exe + L"\" --window";
+        STARTUPINFOW si{};
+        si.cb = sizeof si;
+        PROCESS_INFORMATION pi{};
+        if (!::CreateProcessW(exe.c_str(), cmd.data(), nullptr, nullptr, FALSE, DETACHED_PROCESS, nullptr, nullptr, &si, &pi)) {
+            report(L"Couldn't open rockbottom.", L"Windows error " + std::to_wstring(::GetLastError()) + L".");
+            return;
+        }
+        ::AllowSetForegroundWindow(pi.dwProcessId);
+        ::CloseHandle(pi.hThread);
+        ::CloseHandle(pi.hProcess);
+        last_launch = clock_t_::now();
+    }
+#else
+    void open() { open_tui(); }
+#endif
+
     void open_tui() {
-        // A click on the icon goes to the rb that's already open, if any —
-        // never a second copy. (A double click is two selects, and a window
-        // that was just launched has no console to find yet: hold off.)
+        // A double click is two selects, and a window that was just launched
+        // has no console to find yet: hold off.
         if (clock_t_::now() - last_launch < std::chrono::seconds(3)) return;
+#if !RB_HAS_GUI
+        // Here this is what a click on the icon does, and it goes to the rb
+        // that's already open. Asked for by name in the menu, it opens a new
+        // one: the old may be in a tab nobody is looking at.
         if (const DWORD pid = running_tui(); pid && focus_console_of(pid)) return;
+#endif
 
         wchar_t home_buf[MAX_PATH];
         const DWORD hl = ::GetEnvironmentVariableW(L"USERPROFILE", home_buf, MAX_PATH);
@@ -727,11 +760,11 @@ struct Tray {
         if (!wt.empty()) {
             app = wt;
             cmd = L"\"" + wt + L"\" -w new new-tab --title rockbottom"
-                + (home.empty() ? L"" : L" -d \"" + home + L"\"") + L" \"" + exe + L"\"";
+                + (home.empty() ? L"" : L" -d \"" + home + L"\"") + L" \"" + exe + L"\" --tui";
             flags = CREATE_NO_WINDOW;
         } else {
             app = exe;
-            cmd = L"\"" + exe + L"\"";
+            cmd = L"\"" + exe + L"\" --tui";
             flags = CREATE_NEW_CONSOLE;
         }
         STARTUPINFOW si{};
@@ -742,7 +775,7 @@ struct Tray {
         const wchar_t* cwd = home.empty() ? nullptr : home.c_str();
         BOOL ok = ::CreateProcessW(app.c_str(), cmd.data(), nullptr, nullptr, FALSE, flags, nullptr, cwd, &si, &pi);
         if (!ok && !wt.empty()) {   // Terminal present but unlaunchable: a plain console still works
-            cmd = L"\"" + exe + L"\"";
+            cmd = L"\"" + exe + L"\" --tui";
             ok = ::CreateProcessW(exe.c_str(), cmd.data(), nullptr, nullptr, FALSE, CREATE_NEW_CONSOLE,
                                   nullptr, cwd, &si, &pi);
         }
@@ -858,6 +891,9 @@ struct Tray {
 
         ::AppendMenuW(m, MF_STRING, kCmdOpen, L"Open rockbottom");
         ::SetMenuDefaultItem(m, kCmdOpen, FALSE);
+#if RB_HAS_GUI
+        ::AppendMenuW(m, MF_STRING, kCmdTerminal, L"Open in a terminal");
+#endif
         if (have_snap) {
             ::AppendMenuW(m, MF_SEPARATOR, 0, nullptr);
             if (snap.verdict.level >= Health::Busy && !snap.verdict.headline.empty())
@@ -909,7 +945,7 @@ struct Tray {
         }
         ::AppendMenuW(m, MF_STRING | (autostart_enabled() ? MF_CHECKED : 0), kCmdAutostart, L"Start with Windows");
         ::AppendMenuW(m, MF_SEPARATOR, 0, nullptr);
-        ::AppendMenuW(m, MF_STRING, kCmdExit, L"Exit");
+        ::AppendMenuW(m, MF_STRING, kCmdExit, L"Quit rockbottom");
 
         // The documented dance: foreground first or the menu won't dismiss on
         // an outside click; a posted no-op after so a second click works.
@@ -921,7 +957,8 @@ struct Tray {
         ::DestroyMenu(m);
 
         switch (cmd) {
-            case kCmdOpen: open_tui(); break;
+            case kCmdOpen: open(); break;
+            case kCmdTerminal: open_tui(); break;
             case kCmdStyleGraph:
             case kCmdStyleNumber:
             case kCmdStyleMeters:
@@ -930,7 +967,12 @@ struct Tray {
                 refresh_icon();
                 break;
             case kCmdAutostart: set_autostart(exe, !autostart_enabled()); break;
-            case kCmdExit: ::DestroyWindow(hwnd); break;
+            case kCmdExit:   // all of it: the window is asked to close, then this goes
+#if RB_HAS_GUI
+                if (const HWND w = running_window()) ::PostMessageW(w, WM_CLOSE, 0, 0);
+#endif
+                ::DestroyWindow(hwnd);
+                break;
             default:
                 if (cmd >= kCmdProcBase) {
                     const UINT idx = (cmd - kCmdProcBase) / 4, act = (cmd - kCmdProcBase) % 4;
@@ -964,7 +1006,7 @@ LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             switch (LOWORD(lp)) {
                 case NIN_SELECT:
                 case NIN_KEYSELECT:
-                    t->open_tui();
+                    t->open();
                     break;
                 case WM_CONTEXTMENU:
                     t->show_menu(static_cast<short>(LOWORD(wp)), static_cast<short>(HIWORD(wp)));

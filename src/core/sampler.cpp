@@ -140,6 +140,7 @@ Snapshot Sampler::sample(SortKey sort, bool fast) {
     Snapshot s;
     s.hostname = hostname_;
     s.kernel = kernel_;
+    s.system = system_;
     s.uptime_sec = uptime_sec();
 
     // Env-gated phase timing (RB_PHASE=1): prints per-collector ms to stderr.
@@ -152,11 +153,16 @@ Snapshot Sampler::sample(SortKey sort, bool fast) {
 
     // Fast, genuinely per-tick metrics: CPU, memory, network, disk I/O rates,
     // GPU. These change every frame and must run every tick.
-    sample_cpu(s.cpu, fast);        phase("cpu");
+    const bool light = gauges_only_.load(std::memory_order_relaxed) && !first_;
+    sample_cpu(s.cpu, fast || light);        phase("cpu");
     sample_mem(s.mem);        phase("mem");
     sample_mem_rates(s.mem, dt);
-    sample_disk_io(s.disk_io, dt); phase("disk_io");
-    sample_drives(s.drives, dt);   phase("drives");
+    if (!light) {   // timed from its own last reading: light ticks skip it
+        const double io_dt = first_ ? 0.0 : std::max(0.001, std::chrono::duration<double>(now - disk_io_time_).count());
+        disk_io_time_ = now;
+        sample_disk_io(s.disk_io, io_dt); phase("disk_io");
+        sample_drives(s.drives, io_dt);   phase("drives");
+    }
     sample_net(s.nets, dt);   phase("net");
     // GPU collection can fork nvidia-smi, the most expensive thing the sampler
     // does. Two cadences: the always-visible gauges (util/temp/vram/clocks)
@@ -193,7 +199,7 @@ Snapshot Sampler::sample(SortKey sort, bool fast) {
     // (b) Launch the next run if due and nothing is already in flight. A slow
     // procs run in progress must not be superseded by a gauges-only run that
     // would drop the per-process table, so we only (re)launch when idle.
-    if (!fast && !gpu_inflight_.valid() && due(gpus_at_, ms(1000))) {
+    if (!fast && (!light || gauges_gpu_.load(std::memory_order_relaxed)) && !gpu_inflight_.valid() && due(gpus_at_, ms(1000))) {
         // Per-process table only while the GPU pane is open. Opening it
         // forces a procs run now instead of waiting out the 3s cadence.
         const bool want_procs = want_gpu_procs_.load(std::memory_order_relaxed);
@@ -211,7 +217,7 @@ Snapshot Sampler::sample(SortKey sort, bool fast) {
     phase("gpu");
 
     // Disk CAPACITY (statvfs per mount) barely moves — refresh ~every 5s.
-    if (due(disks_at_, ms(5000))) { disks_cache_.clear(); sample_disks(disks_cache_); }
+    if (!light && due(disks_at_, ms(5000))) { disks_cache_.clear(); sample_disks(disks_cache_); }
     s.disks = disks_cache_;
     phase("disks");
 
@@ -224,14 +230,14 @@ Snapshot Sampler::sample(SortKey sort, bool fast) {
     // like GPU/battery/ports.
     // One gpu_metrics read per second feeds core temps, GPU power and CPU
     // power alike; each read makes amdgpu fetch a fresh table from the SMU.
-    if (!fast && due(apu_at_, ms(1000))) sample_apu();
-    if (!fast && due(sensors_at_, ms(2000))) { sensors_cache_.clear(); sample_sensors(sensors_cache_); }
+    if (!fast && !light && due(apu_at_, ms(1000))) sample_apu();
+    if (!fast && !light && due(sensors_at_, ms(sensor_ms_.load(std::memory_order_relaxed)))) { sensors_cache_.clear(); sample_sensors(sensors_cache_); }
     s.sensors = sensors_cache_;
     phase("sensors");
 
     // Throttle counters: a few small sysfs reads per cpu, on the same 2s
     // cadence as temperatures.
-    if (!fast && due(throttle_at_, ms(2000))) sample_throttle(throttle_cache_);
+    if (!fast && !light && due(throttle_at_, ms(2000))) sample_throttle(throttle_cache_);
     s.cpu.throttle = throttle_cache_;
     if (apu_now_) {
         s.cpu.throttle.supported = true;
@@ -244,7 +250,7 @@ Snapshot Sampler::sample(SortKey sort, bool fast) {
     // refreshed only ~every 30s and cached. On non-root / non-NVMe the
     // collector leaves the vector empty and the UI shows nothing. Skipped on a
     // fast startup prime.
-    if (!fast && due(ssd_at_, ms(30000))) { ssd_cache_.clear(); sample_ssd_health(ssd_cache_); }
+    if (!fast && !light && due(ssd_at_, ms(30000))) { ssd_cache_.clear(); sample_ssd_health(ssd_cache_); }
     s.ssd_health = ssd_cache_;
     phase("ssd");
 
@@ -265,16 +271,18 @@ Snapshot Sampler::sample(SortKey sort, bool fast) {
     // (~1.5s) and reuse the cached pid_ports_ map in between. First sample
     // always runs it — UNLESS this is a fast startup prime, where we skip it so
     // the first paint doesn't wait on walking every process's fd table.
-    if (!fast && want_ports_.load(std::memory_order_relaxed) && due(ports_at_, ms(1500))) sample_ports();
+    if (!fast && !light && want_ports_.load(std::memory_order_relaxed) && due(ports_at_, ms(1500))) sample_ports();
     phase("ports");
     // Processes are timed from when THEY were last read, not from the top of
     // the tick. The collectors above can take a while (the first sensor sweep on
     // macOS is ~360ms), and with the tick's dt that time would count as CPU
     // burnt in no time at all: 1000%+ per process on the first real sample.
-    const auto procs_now = std::chrono::steady_clock::now();
-    const double procs_dt = first_ ? 0.0 : std::max(0.001, std::chrono::duration<double>(procs_now - procs_time_).count());
-    procs_time_ = procs_now;
-    sample_procs(s, sort, procs_dt);
+    if (!light) {
+        const auto procs_now = std::chrono::steady_clock::now();
+        const double procs_dt = first_ ? 0.0 : std::max(0.001, std::chrono::duration<double>(procs_now - procs_time_).count());
+        procs_time_ = procs_now;
+        sample_procs(s, sort, procs_dt);
+    }
     phase("procs");
     // Attach the connection table (collected during the throttled ports scan)
     // and stamp each row with its owning process's name for the UI.
@@ -312,7 +320,7 @@ Snapshot Sampler::sample(SortKey sort, bool fast) {
     s.sessions = sessions_cache_;
 
     // PSI pressure (/proc/pressure/*) is a moving average already; ~1s is ample.
-    if (due(psi_at_, ms(1000))) { psi_cache_ = Psi{}; sample_psi(psi_cache_); }
+    if (!light && due(psi_at_, ms(1000))) { psi_cache_ = Psi{}; sample_psi(psi_cache_); }
     s.psi = psi_cache_;
     phase("psi");
 
@@ -320,13 +328,17 @@ Snapshot Sampler::sample(SortKey sort, bool fast) {
     // process (termux-battery-status). Refresh ~every 15s — plenty for a
     // battery gauge, and it keeps process spawns near zero. Skipped on a fast
     // startup prime (leave the stamp at zero so it runs on the first real tick).
-    if (!fast && due(battery_at_, ms(15000))) { battery_cache_ = Battery{}; sample_battery(battery_cache_); }
+    if (want_battery_health_.load(std::memory_order_relaxed) && !battery_health_asked_) {
+        battery_health_asked_ = true;
+        battery_at_ = {};   // the first time, don't wait out the 15 s
+    }
+    if (!fast && !light && due(battery_at_, ms(15000))) { battery_cache_ = Battery{}; sample_battery(battery_cache_); }
     s.battery = battery_cache_;
 
     // Wireless (WiFi + cellular) is Termux-only and each helper forks a
     // process; refresh ~every 10s. On desktop Linux sample_wireless is a
     // no-op, so this costs nothing there. Also skipped on a fast prime.
-    if (!fast && due(wireless_at_, ms(10000))) { wireless_cache_ = Wireless{}; sample_wireless(wireless_cache_); }
+    if (!fast && !light && due(wireless_at_, ms(10000))) { wireless_cache_ = Wireless{}; sample_wireless(wireless_cache_); }
     s.wireless = wireless_cache_;
 
     // GPU gauges are published from the double-buffered cache harvested at the
@@ -337,7 +349,7 @@ Snapshot Sampler::sample(SortKey sort, bool fast) {
                                      apu_now_ ? apu_now_->gfx_w : std::nullopt,
                                      apu_now_ ? apu_now_->vcn_busy : std::nullopt);
 
-    s.verdict = judge(s, dt);
+    if (!light) s.verdict = judge(s, dt);
 
     first_ = false;
     return s;

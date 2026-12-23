@@ -14,10 +14,33 @@
 #include <cstring>
 #include <string>
 
+#include <sys/attr.h>
 #include <sys/mount.h>
 #include <sys/param.h>
+#include <unistd.h>
 
 namespace rockbottom {
+
+namespace {
+
+/// The volume's name in Finder, "Macintosh HD".
+std::string volume_name(const char* mount) {
+    attrlist want{};
+    want.bitmapcount = ATTR_BIT_MAP_COUNT;
+    want.volattr = ATTR_VOL_INFO | ATTR_VOL_NAME;
+    struct __attribute__((packed, aligned(4))) {
+        std::uint32_t   len;
+        attrreference_t name;
+        char            space[1024];
+    } got{};
+    if (::getattrlist(mount, &want, &got, sizeof got, 0) != 0) return {};
+    const auto at = static_cast<std::size_t>(got.name.attr_dataoffset);
+    if (at + got.name.attr_length > sizeof(attrreference_t) + sizeof got.space || got.name.attr_length == 0) return {};
+    got.space[sizeof got.space - 1] = '\0';
+    return sys::sanitize_display(reinterpret_cast<const char*>(&got) + sizeof got.len + at);
+}
+
+}  // namespace
 
 void Sampler::sample_disks(std::vector<DiskInfo>& disks) {
     struct statfs* mnts = nullptr;
@@ -42,6 +65,7 @@ void Sampler::sample_disks(std::vector<DiskInfo>& disks) {
         d.device = sys::sanitize_display(f.f_mntfromname);
         d.mount  = sys::sanitize_display(f.f_mntonname);
         d.fstype = sys::sanitize_display(f.f_fstypename);
+        if (f.f_flags & MNT_LOCAL) d.label = volume_name(f.f_mntonname);   // a dead server would hang us
         d.total  = Bytes{total};
         // Clamp used = total - free (see the Linux backend for why f_bfree can
         // exceed the total and underflow the unsigned subtraction to ~18 EiB).

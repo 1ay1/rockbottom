@@ -362,6 +362,8 @@ void Sampler::sample_procs(Snapshot& snap, SortKey sort, double dt) {
                 cmd_cache_[pid] = {starttime, p.cmd};
             }
             cmd_seen.insert(pid);
+            if (comm.size() >= 15)
+                p.name = sys::whole_name(std::move(p.name), std::string_view(p.cmd).substr(0, p.cmd.find(' ')));
         }
 
         // Open file descriptors: count entries in /proc/pid/fd. This opendir+

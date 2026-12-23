@@ -85,6 +85,7 @@ typedef struct RbTraySnap {
 
     RbTrayProc by_cpu[RB_TRAY_PROCS], by_mem[RB_TRAY_PROCS];
     int        by_cpu_len, by_mem_len;
+    int        napps;                       // groups there are in all
 
     RbTrayMoment hour[RB_TRAY_MOMENTS];     // oldest first, the last one is now
 } RbTraySnap;
@@ -92,7 +93,10 @@ typedef struct RbTraySnap {
 // ── implemented in mac_tray.cpp ─────────────────────────────────────────────
 
 // Take a sample. Not thread-safe: always call it from the same serial queue.
-void rb_tray_sample(RbTraySnap* out);
+// `watched`: the panel is open, read everything. Otherwise, without `full` only
+// what an icon shows is read (`gpu`: and that), at a small part of the cost, and
+// the rest of `out` is as of the last full one.
+void rb_tray_sample(RbTraySnap* out, bool watched, bool full, bool gpu);
 
 // rb's own spelling of sizes and rates, so the panel and the TUI agree.
 void rb_tray_format_bytes(uint64_t bytes, char* out, size_t n);
@@ -101,10 +105,12 @@ void rb_tray_format_rate(double bytes_per_sec, char* out, size_t n);
 // Signal (pid, start_sec) if it's still that process. False + reason if not.
 bool rb_tray_kill(int pid, uint64_t start_sec, bool force, char* err, size_t n);
 
-// Find an rb TUI that's already open. Returns how many of its ancestors were
-// written to `ancestors` (nearest first; one of them is usually the terminal),
-// -1 if none is running. `bundle` receives the terminal's bundle id if known.
-int rb_tray_find_tui(int* ancestors, int max, char* bundle, size_t n);
+// Bring rb's window forward, opening it if need be, and take it to `where`: a
+// page by name, "pid:N", "app:N", "all-apps", "findings", "about"; "" is
+// wherever it is.
+bool rb_tray_open_window(const char* where);
+// The process the window is open in, 0 if it is closed.
+int rb_tray_window_pid(void);
 
 // ── implemented in mac_ui.m ─────────────────────────────────────────────────
 

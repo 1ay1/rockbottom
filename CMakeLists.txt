@@ -271,11 +271,11 @@ elseif(MSVC)
     endif()
 endif()
 
+# One binary, `rb`: the terminal interface always, the window where RB_GUI is on
+# (further down, which also adds the sampler; without it they are added there).
 add_executable(rockbottom
+    src/main.cpp
     src/tui/main.cpp
-    src/core/sampler.cpp
-    src/core/verdict.cpp
-    ${RB_PLATFORM_SRC}
 )
 # maya::app, not maya: `maya` is the view layer + renderer, `maya::app` adds
 # the runtime and is what <maya/host/run.hpp> needs to link. The tests below
@@ -303,7 +303,7 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Darwin")
         set(CMAKE_OBJC_COMPILER /usr/bin/clang CACHE FILEPATH "Apple clang, for the AppKit half of the tray")
     endif()
     enable_language(OBJC)
-    add_library(rb_mac_ui OBJECT src/tray/mac_ui.m)
+    add_library(rb_mac_ui OBJECT src/tray/mac_ui.m src/mac/app.m)
     target_compile_options(rb_mac_ui PRIVATE
         -fobjc-arc -Wall -Wextra -Wno-unused-parameter
         -mmacosx-version-min=${CMAKE_OSX_DEPLOYMENT_TARGET})
@@ -311,21 +311,22 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Darwin")
         # A newer SDK deprecating something must not break an older checkout.
         target_compile_options(rb_mac_ui PRIVATE -Werror -Wno-error=deprecated-declarations)
     endif()
-    target_sources(rockbottom PRIVATE src/tray/mac_tray.cpp $<TARGET_OBJECTS:rb_mac_ui>)
+    target_sources(rockbottom PRIVATE src/tray/mac_tray.cpp src/mac/launch.cpp $<TARGET_OBJECTS:rb_mac_ui>)
     target_link_libraries(rockbottom PRIVATE
         "-framework AppKit" "-framework CoreServices" "-framework CoreGraphics" objc)
+    configure_file(src/mac/Info.plist.in "${CMAKE_CURRENT_BINARY_DIR}/rb-Info.plist" @ONLY)
+    target_link_options(rockbottom PRIVATE "LINKER:-sectcreate,__TEXT,__info_plist,${CMAKE_CURRENT_BINARY_DIR}/rb-Info.plist")
 endif()
 
-# ── rb-gui: the same core in a window (src/gui/, drawn by mayag) ──────────
-# A separate executable, so `rb` stays a small console binary with no GPU code
-# in it. mayag is header-only and shares maya's runtime tree: one runtime in
-# the build. On by default where the window backend is native (macOS: Metal,
+# ── the window: the same core, drawn by mayag (src/gui/) ──────────
+# The window. mayag is header-only and shares maya's runtime tree: one runtime
+# in the build. On by default where the window backend is native (macOS: Metal,
 # Windows: Direct3D 11); on Linux opt in with -DRB_GUI=ON (needs Wayland/Vulkan).
 set(_rb_gui_default OFF)
 if((WIN32 OR CMAKE_SYSTEM_NAME STREQUAL "Darwin") AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/third_party/mayag/CMakeLists.txt")
     set(_rb_gui_default ON)
 endif()
-option(RB_GUI "Build rb-gui, the window frontend" ${_rb_gui_default})
+option(RB_GUI "Build the window into rb" ${_rb_gui_default})
 if(RB_GUI)
     set(MAYAG_JAAL_DIR "${CMAKE_CURRENT_SOURCE_DIR}/third_party/maya/third_party/jaal" CACHE PATH "" FORCE)
     set(MAYAG_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
@@ -336,29 +337,51 @@ if(RB_GUI)
     endif()
     add_subdirectory(third_party/mayag SYSTEM EXCLUDE_FROM_ALL)
 
-    add_executable(rockbottom_gui
-        src/gui/main.cpp
+    # Everything but its main(), so the test of it links the same objects.
+    add_library(rb_gui_parts OBJECT EXCLUDE_FROM_ALL
+        src/gui/pages.cpp
+        src/gui/subjects.cpp
+        src/gui/manage.cpp
+        src/gui/everything.cpp
+        src/gui/about.cpp
+        src/gui/look.cpp
         src/core/sampler.cpp
         src/core/verdict.cpp
         ${RB_PLATFORM_SRC}
     )
-    target_link_libraries(rockbottom_gui PRIVATE mayag::mayag rb_warnings rb_platform)
-    target_include_directories(rockbottom_gui PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
-    # core/ asks <maya/platform/detect.hpp> which OS this is; nothing of maya links.
-    target_include_directories(rockbottom_gui SYSTEM PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/third_party/maya/include")
-    set_target_properties(rockbottom_gui PROPERTIES CXX_SCAN_FOR_MODULES OFF OUTPUT_NAME rb-gui)
+    target_link_libraries(rb_gui_parts PUBLIC mayag::mayag rb_warnings rb_platform)
+    target_include_directories(rb_gui_parts PUBLIC "${CMAKE_CURRENT_BINARY_DIR}")
+    # core/ asks <maya/platform/detect.hpp> which OS this is, and look.cpp reads
+    # maya's colour schemes, which are constants; nothing of maya links.
+    target_include_directories(rb_gui_parts SYSTEM PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/third_party/maya/include")
+    set_target_properties(rb_gui_parts PROPERTIES CXX_SCAN_FOR_MODULES OFF)
+    # These describe what to draw, about once a second; the drawing itself is
+    # compiled into main.cpp. -O3 doubled the time to build them for nothing.
+    if(NOT MSVC)
+        set_source_files_properties(src/gui/pages.cpp src/gui/subjects.cpp src/gui/manage.cpp src/gui/everything.cpp src/gui/about.cpp src/gui/look.cpp tests/gui_manage_test.cpp
+            PROPERTIES COMPILE_OPTIONS "$<$<CONFIG:Release>:-O1>")
+    endif()
     if(NOT MSVC AND CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
-        target_link_options(rockbottom_gui PRIVATE -static-libstdc++ -static-libgcc)
+        target_link_options(rb_gui_parts PUBLIC -static-libstdc++ -static-libgcc)
     endif()
     if(WIN32)
-        target_compile_definitions(rockbottom_gui PRIVATE _CRT_SECURE_NO_WARNINGS)
-        # A window app: no console flashes up. main() stays the entry point.
-        set_target_properties(rockbottom_gui PROPERTIES WIN32_EXECUTABLE ON)
+        target_compile_definitions(rb_gui_parts PUBLIC _CRT_SECURE_NO_WARNINGS)
         if(MSVC)
-            target_compile_options(rockbottom_gui PRIVATE /wd4702)   # raised inside mayag's templates by the optimiser
-            target_link_options(rockbottom_gui PRIVATE /ENTRY:mainCRTStartup)
+            target_compile_options(rb_gui_parts PUBLIC /wd4702)   # raised inside mayag's templates by the optimiser
         endif()
     endif()
+
+    target_compile_definitions(rb_gui_parts PUBLIC RB_HAS_GUI=1)
+    target_sources(rockbottom PRIVATE src/gui/main.cpp)
+    target_link_libraries(rockbottom PRIVATE rb_gui_parts)
+
+    # Clicks and keys through the real host, without a window.
+    add_executable(rb_gui_tests EXCLUDE_FROM_ALL tests/gui_manage_test.cpp)
+    target_link_libraries(rb_gui_tests PRIVATE rb_gui_parts)
+    set_target_properties(rb_gui_tests PROPERTIES CXX_SCAN_FOR_MODULES OFF)
+else()
+    target_sources(rockbottom PRIVATE src/core/sampler.cpp src/core/verdict.cpp ${RB_PLATFORM_SRC})
+    target_compile_definitions(rockbottom PRIVATE RB_HAS_GUI=0)
 endif()
 
 # rockbottom uses zero C++ modules (no `import`, no module units), but CMake >=
@@ -656,9 +679,12 @@ if(BUILD_TESTING)
         set_tests_properties(rb_tray_render PROPERTIES LABELS "integration;tray" TIMEOUT 60)
     endif()
 
-    # Every page of rb-gui, laid out and drawn from a real sample, no window.
-    if(TARGET rockbottom_gui)
-        add_test(NAME rb_gui_render COMMAND rockbottom_gui --png "${CMAKE_CURRENT_BINARY_DIR}" --samples 4)
+    # Every page of the window, laid out and drawn from a real sample, on no screen.
+    if(RB_GUI)
+        set_target_properties(rb_gui_tests PROPERTIES EXCLUDE_FROM_ALL OFF)
+        add_test(NAME rb_gui_manage COMMAND rb_gui_tests)
+        set_tests_properties(rb_gui_manage PROPERTIES LABELS "unit;gui" TIMEOUT 120)
+        add_test(NAME rb_gui_render COMMAND rockbottom --png "${CMAKE_CURRENT_BINARY_DIR}" --samples 4)
         set_tests_properties(rb_gui_render PROPERTIES LABELS "integration;gui" TIMEOUT 120)
     endif()
 

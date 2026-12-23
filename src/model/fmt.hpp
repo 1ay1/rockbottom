@@ -40,6 +40,14 @@ namespace rockbottom::ui::fmt {
     return b;
 }
 
+// A load in percent of one core: "0.4%", "88.3%", "520%". A tenth stops saying
+// anything past a hundred, and nothing at all is just "0%".
+[[nodiscard]] inline std::string core_pct(double p) {
+    char b[24];
+    std::snprintf(b, sizeof b, p < 0.05 || p >= 99.95 ? "%.0f%%" : "%.1f%%", p < 0.05 ? 0.0 : p);
+    return b;
+}
+
 [[nodiscard]] inline std::string fixed2(double v) {
     char b[16];
     std::snprintf(b, sizeof b, "%.2f", v);
@@ -103,6 +111,14 @@ namespace rockbottom::ui::fmt {
     else if (sec < 3600)   std::snprintf(b, sizeof b, "%llum %02llus", (unsigned long long)(sec / 60), (unsigned long long)(sec % 60));
     else if (sec < 86400)  std::snprintf(b, sizeof b, "%lluh %02llum", (unsigned long long)(sec / 3600), (unsigned long long)(sec % 3600 / 60));
     else                   std::snprintf(b, sizeof b, "%llud %lluh", (unsigned long long)(sec / 86400), (unsigned long long)(sec % 86400 / 3600));
+    return b;
+}
+
+// A wait, in whole minutes: "45 min", "3h 02m".
+[[nodiscard]] inline std::string minutes_text(int m) {
+    char b[32];
+    if (m < 60) std::snprintf(b, sizeof b, "%d min", m);
+    else        std::snprintf(b, sizeof b, "%dh %02dm", m / 60, m % 60);
     return b;
 }
 
