@@ -394,7 +394,7 @@ struct Subjects : Kit {
             std::vector<Node> temps;
             for (std::size_t i = 0; i < hot.size() && i < 24; ++i) {
                 const float share = model::sensor_heat(*hot[i]);
-                temps.push_back(level(hot[i]->label, share, degrees(hot[i]->temp_c), load_tone(t, hue.rx, share), name_w, 56));
+                temps.push_back(level(model::sensor_name(*hot[i]), share, degrees(hot[i]->temp_c), load_tone(t, hue.rx, share), name_w, 56));
             }
             if (temps.empty()) temps.push_back(none("No temperature sensors readable"));
             float below = card_extra() + (kFact + 2) * static_cast<float>(temps.size()) - 2;
@@ -434,7 +434,7 @@ struct Subjects : Kit {
             std::vector<Figure> side;
             if (s.cpu.package_w > 0) side.push_back({"Processor power", watts(s.cpu.package_w)});
             if (s.battery.present) side.push_back({"Battery", std::to_string(s.battery.percent) + "%"});
-            page.insert(page.begin(), hero(iw, "Hottest part", top ? degrees(top->temp_c) : "\u2013", top ? top->label : "", warmth, model::read_sensors(s), std::move(side)));
+            page.insert(page.begin(), hero(iw, "Hottest part", top ? degrees(top->temp_c) : "\u2013", top ? model::sensor_name(*top) : "", warmth, model::read_sensors(s), std::move(side)));
             return column(std::move(page));
         });
     }

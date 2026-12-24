@@ -143,7 +143,7 @@ struct Everything : Kit {
         for (const auto& x : m.snap.sensors) {
             if (x.temp_c <= 0) continue;
             const float heat = model::sensor_heat(x), limit = model::sensor_ceiling(x);
-            t.rows.push_back({x.label, "", {{degrees(x.temp_c), static_cast<double>(x.temp_c), heat, heat > 0.92f}, {degrees(limit), static_cast<double>(limit)}, {ui::fmt::pct(static_cast<double>(heat)), static_cast<double>(heat), heat, heat > 0.92f}},
+            t.rows.push_back({model::sensor_name(x), model::sensor_name(x) == x.label ? "" : x.label, {{degrees(x.temp_c), static_cast<double>(x.temp_c), heat, heat > 0.92f}, {degrees(limit), static_cast<double>(limit)}, {ui::fmt::pct(static_cast<double>(heat)), static_cast<double>(heat), heat, heat > 0.92f}},
                               0, -1, {}, x.label + " " + degrees(x.temp_c)});
         }
         return t;

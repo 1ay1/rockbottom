@@ -194,7 +194,8 @@ void Sampler::sample_cpu(CpuInfo& cpu, bool /*fast*/) {
         std::uint64_t idle = v[3] + v[4];  // idle + iowait
         std::uint64_t total = 0;
         for (int i = 0; i < n; ++i) total += v[static_cast<std::size_t>(i)];
-        CpuTimes t{idle, total};
+        // user + nice; system + irq + softirq (a guest's time is in user already)
+        CpuTimes t{idle, total, v[0] + v[1], v[2] + v[5] + v[6]};
         if (tag == 3) { agg = t; agg_iowait = v[4]; }
         else cores.push_back(t);
     }
@@ -220,7 +221,12 @@ void Sampler::sample_cpu(CpuInfo& cpu, bool /*fast*/) {
         // waiting for block devices while runnable work existed.
         std::uint64_t dt = agg.total > prev_total_.total ? agg.total - prev_total_.total : 0;
         std::uint64_t dw = agg_iowait > prev_iowait_ ? agg_iowait - prev_iowait_ : 0;
-        if (dt > 0) cpu.iowait = Ratio{static_cast<double>(dw) / static_cast<double>(dt)};
+        const auto part = [&](std::uint64_t now, std::uint64_t then) { return Ratio{now > then ? static_cast<double>(now - then) / static_cast<double>(dt) : 0.0}; };
+        if (dt > 0) {
+            cpu.iowait = Ratio{static_cast<double>(dw) / static_cast<double>(dt)};
+            cpu.user   = part(agg.user, prev_total_.user);
+            cpu.system = part(agg.system, prev_total_.system);
+        }
     }
     prev_total_ = agg;
     prev_iowait_ = agg_iowait;

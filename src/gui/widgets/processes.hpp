@@ -3,6 +3,7 @@
 
 #include "../../core/metrics.hpp"
 #include "../../core/os_terms.hpp"
+#include "../../model/apps.hpp"
 #include "../../model/fmt.hpp"
 #include "../../model/kill_plan.hpp"
 #include "../../model/proc_order.hpp"
@@ -252,7 +253,10 @@ enum class By { Cpu, Memory, Disk };
         if (by == By::Memory) out.push_back({p.pid, p.name, share, hue.mem, humanize_bytes(p.rss)});
         else if (by == By::Disk) out.push_back({p.pid, p.name, share, hue.disk, humanize_rate(p.io_read), humanize_rate(p.io_write)});
         else out.push_back({p.pid, p.name, share, load_tone(t, hue.cpu, 0.45f + 0.55f * static_cast<float>(std::clamp(p.cpu / 200.0, 0.0, 1.0)))   /* as in the treemap */, ui::fmt::core_pct(p.cpu)});
+        out.back().about = model::subject_of(p.cmd);
     }
+    for (Ranked& r : out)   // namesakes with nothing else to tell them apart
+        if (r.about.empty() && std::count_if(out.begin(), out.end(), [&](const Ranked& o) { return o.name == r.name; }) > 1) r.about = std::to_string(r.pid);
     return out;
 }
 

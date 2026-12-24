@@ -223,6 +223,29 @@ struct CoreSpread {
 /// 0 at 30°, 1 at the sensor's critical limit.
 [[nodiscard]] inline float sensor_heat(const Sensor& s) { return std::clamp((s.temp_c - 30.0f) / (sensor_ceiling(s) - 30.0f), 0.0f, 1.0f); }
 
+/// What a sensor is on, in words. Drivers name them after themselves
+/// ("gigabyte_wmi 3", "Composite"); one that says something better keeps it.
+[[nodiscard]] inline std::string sensor_name(const Sensor& s) {
+    const std::string& l = s.label;
+    const auto has = [&](std::string_view w) { return l.find(w) != std::string::npos; };
+    // the number a driver's nameless sensors are told apart by
+    const std::size_t space = l.rfind(' ');
+    const bool counted = space != std::string::npos && space + 1 < l.size() && l.find_first_not_of("0123456789", space + 1) == std::string::npos;
+    const std::string nth = counted ? l.substr(space) : "";
+    const std::string bare = l.substr(0, counted ? space : l.size());
+    if (s.zone == "cpu") return l.starts_with("Package id") ? "CPU package" + (nth == " 0" ? "" : nth) : l == "Tctl" || l == "Tdie" ? "CPU" : l.starts_with("Tccd") ? "CPU die " + l.substr(4) : l;
+    if (s.zone == "nvme") return l == "Composite" ? "SSD" : bare == "Sensor" ? "SSD sensor" + nth : l;
+    if (s.zone == "drive" && bare == "drivetemp") return "Drive" + nth;
+    if (s.zone == "acpi" && bare == "acpitz") return "System zone" + nth;
+    if (s.zone == "wifi") return "Wi-Fi" + nth;
+    if (s.zone == "amdgpu" || s.zone == "nouveau" || s.zone == "xe" || s.zone == "i915")
+        return l == "edge" || bare == s.zone ? "GPU" + nth : l == "junction" ? "GPU hotspot" : l == "mem" ? "GPU memory" : "GPU " + l;
+    if (s.zone == "spd5118" || s.zone == "jc42") return "Memory module" + nth;
+    if (has("_wmi") && bare.find(' ') == std::string::npos) return "Motherboard" + nth;
+    for (const std::string_view nic : {"r8169", "r8125", "igc", "igb", "ixgbe", "atlantic", "tg3", "bnxt", "mlx"}) if (l.starts_with(nic)) return "Ethernet" + nth;
+    return l;
+}
+
 [[nodiscard]] inline Readings read_sensors(const Snapshot& s) {
     Readings r;
     const Sensor* hot = nullptr;
@@ -230,7 +253,7 @@ struct CoreSpread {
     if (!hot) r.push_back({Health::Calm, "No temperature sensors", "nothing on this machine reports one we can read"});
     else {
         const float h = sensor_heat(*hot);
-        const std::string at = hot->label + " at " + ui::fmt::fixed1(static_cast<double>(hot->temp_c)) + "\u00b0";
+        const std::string at = sensor_name(*hot) + " at " + ui::fmt::fixed1(static_cast<double>(hot->temp_c)) + "\u00b0";
         if (h > 0.97) r.push_back({Health::Critical, "Too hot", at});
         else if (h > 0.85) r.push_back({Health::Stressed, "Running hot", at});
         else if (h > 0.65) r.push_back({Health::Busy, "Warm", at});

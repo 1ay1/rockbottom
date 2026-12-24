@@ -122,8 +122,10 @@ void Sampler::list_sensors() {
             misses = 0;
 
             std::string label = trim(slurp(stem + "_label"));
-            if (label.empty())
+            if (label.empty()) {   // a board's are often all nameless: number them, so each can be told from the next
                 label = dev_name.empty() ? ("temp" + std::to_string(i)) : dev_name;
+                if (i > 1 && !dev_name.empty() && zone != "cpu") label += " " + std::to_string(i);
+            }
 
             // hwmon labels and device names are driver-supplied sysfs strings
             // that reach the sensors pane; sanitize at the data boundary like

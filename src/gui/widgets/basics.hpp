@@ -298,6 +298,7 @@ struct Ranked {
     float       share = 0;
     Tone        tone{};
     std::string figure, second = {};
+    std::string about = {};   // beside the name, what tells it from others of that name
 };
 template <class Pick>
 [[nodiscard]] inline Node ranking(const std::vector<Ranked>& list, const char* kind, Pick pick, const char* none = "Nothing right now") {
@@ -307,7 +308,10 @@ template <class Pick>
     for (std::size_t i = 0; i < list.size(); ++i) {
         const Ranked& r = list[i];
         std::vector<Node> cells;
-        cells.push_back(filling(txt(r.name.empty() ? "?" : r.name, Tier::small, t.text_primary, i < 3)));
+        Node name = txt(r.name.empty() ? "?" : r.name, Tier::small, t.text_primary, true);
+        if (r.about.empty() || r.name.size() > 20) cells.push_back(filling(std::move(name)));
+        else cells.push_back((h((h(node(std::move(name))) | shrink(0)).build(), filling(txt(r.about, Tier::small, t.text_disabled)))
+                              | gap(7) | align(Align::center) | grow(1) | width(0) | min_size(0, 0) | clip).build());
         cells.push_back((h(node(meter(t, r.share, {.height = to_px(5), .tone = r.tone, .glow = false, .ramp = {}}))) | width(pct(r.second.empty() ? 30.0f : 22.0f)) | shrink(0)).build());
         cells.push_back(num_cell(r.figure, 66, t.text_primary, true));
         if (!r.second.empty()) cells.push_back(num_cell(r.second, 66, t.text_secondary));

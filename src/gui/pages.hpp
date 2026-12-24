@@ -131,12 +131,20 @@ struct Pages : Kit {
         else {
             // Linux says how long tasks sat waiting; that beats a load average
             struct Wait { const char* what; const PsiEntry& p; };
+            // and in few words, for the room is the detail's: it names the culprit
+            std::vector<Node> waits;
             for (const Wait x : {Wait{"CPU", m.snap.psi.cpu}, Wait{"memory", m.snap.psi.mem}, Wait{"disk", m.snap.psi.io}})
                 if (x.p.available && x.p.some_avg10 >= 5)
-                    in.push_back(txt("waiting on " + std::string(x.what) + " " + ui::fmt::fixed1(x.p.some_avg10) + "%", Tier::small, legible(x.p.some_avg10 > 20 ? t.danger : t.warning, ground), true));
-            const auto& load = m.snap.cpu.loadavg;
-            in.push_back(txt(load[0] > load[2] * 1.15 ? "load, rising" : load[0] < load[2] * 0.85 ? "load, easing" : "load", Tier::small, t.text_secondary));
-            in.push_back(txt(ui::fmt::fixed2(load[0]), Tier::small, t.text_primary, true));
+                    waits.push_back(txt(std::string(x.what) + " " + ui::fmt::pct(x.p.some_avg10 / 100), Tier::small, legible(x.p.some_avg10 > 20 ? t.danger : t.warning, ground), true));
+            if (!waits.empty()) {
+                waits.insert(waits.begin(), txt("waiting on", Tier::small, t.text_secondary));
+                in.push_back((h(std::move(waits)) | gap(8) | align(Align::center) | shrink(0)
+                              | tooltip("How much of the last 10 seconds something waited its turn")).build());
+            } else {
+                const auto& load = m.snap.cpu.loadavg;
+                in.push_back(txt(load[0] > load[2] * 1.15 ? "load, rising" : load[0] < load[2] * 0.85 ? "load, easing" : "load", Tier::small, t.text_secondary));
+                in.push_back(txt(ui::fmt::fixed2(load[0]), Tier::small, t.text_primary, true));
+            }
         }
         if (m.have && w > 700) in.push_back(chip("Show all", false, change([](Model& x) { show_all(x, All::Findings); })));
         return lit_panel((h(std::move(in)) | gap(12) | align(Align::center) | width(pct(100)) | height(42)).build(), c, vd.level == Health::Calm ? 0.10f : 0.22f, 0, 16);
@@ -210,7 +218,11 @@ struct Pages : Kit {
                  "of " + humanize_bytes(disk->total), hue.disk, true, &m.io.v, 0.0f}, to_page(Page::Disks));
         if (!s.gpus.empty() && s.gpus.front().usage_known) {
             const auto& g = s.gpus.front();
-            add({"GPU", g.usage.v, g.name, g.cores > 0 ? std::to_string(g.cores) + " cores" : g.vendor, hue.gpu, false, &m.gpu.v, 1.0f}, to_page(Page::Graphics));
+            // the maker's name is what the card has no room for
+            const std::string name = !g.vendor.empty() && g.name.starts_with(g.vendor + " ") ? g.name.substr(g.vendor.size() + 1) : g.name;
+            std::string note = g.temp_c > 0 ? std::to_string(static_cast<int>(g.temp_c + 0.5f)) + "\u00b0" : "";
+            if (g.mem_total.value) note += (note.empty() ? "" : ", ") + humanize_bytes(g.mem_used) + " of " + humanize_bytes(g.mem_total);
+            add({"GPU", g.usage.v, name, g.cores > 0 ? std::to_string(g.cores) + " cores" : note.empty() ? g.vendor : note, hue.gpu, false, &m.gpu.v, 1.0f}, to_page(Page::Graphics));
         }
         if (s.battery.present) {
             const Battery& b = s.battery;

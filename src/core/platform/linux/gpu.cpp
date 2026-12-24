@@ -342,7 +342,10 @@ void collect_nvidia(std::vector<GpuInfo>& out, bool with_procs, bool detail, Smi
             const std::uint64_t mem =
                 static_cast<std::uint64_t>(num(f[1])) * 1024 * 1024;
             // The name field is a full path/cmdline — keep the basename word.
+            // The options go first: they may well have paths in them
+            // (chrome's end in /dev/dri/renderD128).
             std::string n = f[2];
+            n = n.substr(0, n.find(" -"));
             auto slash = n.find_last_of('/');
             if (slash != std::string::npos) n = n.substr(slash + 1);
             auto sp = n.find(' ');

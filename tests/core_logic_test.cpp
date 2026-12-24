@@ -266,6 +266,11 @@ void test_readings() {
     hot.temp_c = 60;
     hot.crit_c = 65261;   // what some drives really report
     check(sensor_ceiling(hot) == 95.0f, "an absurd limit is ignored");
+    const auto named = [](const char* label, const char* zone) { Sensor x; x.label = label; x.zone = zone; return sensor_name(x); };
+    check(named("Composite", "nvme") == "SSD" && named("Sensor 2", "nvme") == "SSD sensor 2", "a drive's sensors in words");
+    check(named("gigabyte_wmi 3", "gigabyte_wmi") == "Motherboard 3" && named("r8169_0_400:00", "r8169_0_400:00") == "Ethernet", "drivers' names in words");
+    check(named("Package id 0", "cpu") == "CPU package" && named("Core 4", "cpu") == "Core 4", "the CPU's own");
+    check(named("SYSTIN", "nct6798") == "SYSTIN", "a name that says something is kept");
     s.sensors = {hot};
     check(read_sensors(s)[0].level == Health::Calm, "60 degrees is not hot");
 
@@ -287,6 +292,8 @@ void test_apps() {
         p.pid = pid; p.name = name; p.cmd = cmd; p.cpu = cpu; p.rss = Bytes{mem};
         return p;
     };
+    check(subject_of("/usr/lib/cc1plus -quiet -I src -include all.hpp /home/me/src/main.cpp -quiet -dumpbase x.o") == "main.cpp", "what a compiler compiles");
+    check(subject_of("python3 -u tools/run.py --all") == "run.py" && subject_of("/usr/bin/foo.py") .empty() && subject_of("sleep 5").empty() && subject_of("").empty(), "what an interpreter runs, or nothing");
     const auto apps = group_apps({
         proc(0, "kernel", "", 500, 1),
         proc(10, "Google Chrome", "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", 5, 100),

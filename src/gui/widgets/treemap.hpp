@@ -68,8 +68,10 @@ template <class Pick>
         const Tone quiet = legible(mix(base, t.text_primary, 0.72f), base, 4.5f);
         const bool big = a.pid != 0 && tw > 112 && h_ > 84;
         std::vector<Node> words;
-        if (tw > 40 && h_ > 19) words.push_back(txt(a.name, big ? Tier::body : Tier::small, t.text_primary, true));
         const std::string figure = by_memory ? humanize_bytes(a.mem) : ui::fmt::core_pct(a.cpu);
+        if (h_ > 19 && h_ <= 44 && tw > 130)   // no second line: at the end of the first
+            words.push_back((h(node(filling(txt(a.name, Tier::small, t.text_primary, true))), node(txt(figure, Tier::small, quiet))) | gap(8) | align(Align::center) | width(pct(100))).build());
+        else if (tw > 40 && h_ > 19) words.push_back(txt(a.name, big ? Tier::body : Tier::small, t.text_primary, true));
         if (tw > 40 && h_ > 44) words.push_back(txt(figure, big ? Tier::title : Tier::small, big ? legible(tone, base, 4.5f) : quiet, big));
         if (tw > 120 && h_ > 66)
             words.push_back(txt((by_memory ? ui::fmt::core_pct(a.cpu) + " CPU" : humanize_bytes(a.mem))

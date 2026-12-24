@@ -114,6 +114,24 @@ inline std::vector<int> pids_of_app(const std::vector<ProcInfo>& procs, const Pr
     return out;
 }
 
+// The file a command is about, where it names one: what a compiler compiles or
+// an interpreter runs. It tells eighteen processes called cc1plus apart.
+inline std::string_view subject_of(std::string_view cmd) {
+    for (std::size_t at = cmd.find(' '); at < cmd.size();) {
+        const std::size_t from = cmd.find_first_not_of(' ', at);
+        if (from == std::string_view::npos) break;
+        at = std::min(cmd.find(' ', from), cmd.size());
+        std::string_view word = cmd.substr(from, at - from);
+        if (word.starts_with('-')) continue;
+        word.remove_prefix(word.rfind('/') + 1);   // npos + 1 is 0
+        const std::size_t dot = word.rfind('.');
+        if (dot == std::string_view::npos || dot == 0) continue;
+        for (const std::string_view ext : {"c", "cc", "cpp", "cxx", "m", "mm", "s", "S", "rs", "go", "zig", "swift", "java", "kt", "hs", "py", "js", "mjs", "cjs", "ts", "rb", "pl", "php", "lua", "sh", "jar", "tex"})
+            if (word.substr(dot + 1) == ext) return word;
+    }
+    return {};
+}
+
 struct Tile { float x = 0, y = 0, w = 0, h = 0; };
 
 // Squarified treemap (Bruls, Huizing, van Wijk): rectangles whose areas are
