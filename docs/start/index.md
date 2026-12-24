@@ -4,7 +4,7 @@ The handful of things that cover most days.
 
 ## Read the top line
 
-Start `rb`. The line at the top is the answer to "is my computer okay?". Green is calm, blue is busy, orange is stressed, red is critical. When something is wrong it says what, and usually names the process. That is often all you need. [More about the verdict](https://1ay1.github.io/rockbottom/verdict/).
+Run `rb`, and `rb` again for the window. The line at the top is the answer to "is my computer okay?". Green is calm, blue is busy, orange is stressed, red is critical. When something is wrong it says what, and usually names the process. That is often all you need. [More about the verdict](https://1ay1.github.io/rockbottom/verdict/).
 
 ## Find something
 

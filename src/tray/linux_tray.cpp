@@ -18,6 +18,7 @@
 #include "tray_icon.hpp"
 
 #include <algorithm>
+#include <cerrno>
 #include <chrono>
 #include <cmath>
 #include <csignal>
@@ -28,8 +29,10 @@
 #include <mutex>
 #include <string>
 #include <string_view>
+#include <thread>
 #include <vector>
 
+#include <sys/wait.h>
 #include <unistd.h>
 
 namespace rockbottom::tray {
@@ -247,7 +250,7 @@ private:
         else if (id >= kStyle0 && id < kStyle0 + kIconStyles) { style_ = static_cast<IconStyle>(id - kStyle0); save_style(style_); redraw(); rebuild(); }
         else for (const auto& e : menu_) if (e.id == id && !e.label.empty()) return open(e.where);
     }
-    void open(const std::string& where) { (void)freedesktop::open_window(where, {}, std::exchange(token_, {})); }
+    void open(const std::string& where) { (void)freedesktop::open_window_or_terminal(where, std::exchange(token_, {})); }
 
     /// Beside the pointer, which is on the icon. It is told of the last minute,
     /// and asks for the last hour itself.
@@ -520,6 +523,19 @@ bool has_tray(dbus::Bus& bus) {
     return got && got->type == dbus::Message::Return && dbus::Reader(got->body).boolean();
 }
 
+/// Start the companion and wait until it is up, so that an rb right after this
+/// one finds it. 0, or an errno.
+int bring_up() {
+    int pid = 0;
+    if (const int err = freedesktop::spawn_detached(freedesktop::exe_path(), {"--tray-host"}, &pid)) return err;
+    for (int i = 0; i < 200; ++i) {
+        if (freedesktop::lock_holder(freedesktop::kTrayLock)) return 0;
+        if (int status = 0; ::waitpid(pid, &status, WNOHANG) == pid) return ECHILD;
+        std::this_thread::sleep_for(10ms);
+    }
+    return ETIMEDOUT;
+}
+
 }  // namespace
 
 int start() {
@@ -531,12 +547,20 @@ int start() {
                    "    GNOME needs the AppIndicator extension.\n", stderr);
         return 1;
     }
-    if (const int err = freedesktop::spawn_detached(freedesktop::exe_path(), {"--tray-host"})) {
+    if (const int err = bring_up()) {
         std::fprintf(stderr, "rb: couldn't start the tray icon (%s)\n", std::strerror(err));
         return 1;
     }
     std::puts("rockbottom is in the tray");
     return 0;
+}
+
+bool start_first() {
+    if (freedesktop::lock_holder(freedesktop::kTrayLock) || freedesktop::lock_holder(freedesktop::kWindowLock)) return false;
+    dbus::Bus bus;
+    if (!bus.open() || !has_tray(bus) || bring_up() != 0) return false;
+    std::puts("rockbottom is in the tray. rb again opens the window, rb --tui the terminal version.");
+    return true;
 }
 
 int host() {

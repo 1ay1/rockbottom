@@ -315,7 +315,7 @@ int rockbottom::gui_main(int argc, char** argv) {
     freedesktop::set_up_desk();
     if (g_panel && !platform::has_popovers()) {   // GNOME: no panel, so the window itself
         const char* token = std::getenv("XDG_ACTIVATION_TOKEN");
-        return freedesktop::open_window("", {}, token ? token : "") == 0 ? 0 : 1;
+        return freedesktop::open_window_or_terminal("", token ? token : "") ? 0 : 1;
     }
     if (g_panel) g_desk.opened = nullptr, g_desk.closing = nullptr;   // those are the window's
     else g_desk.bare = [] { return mayag::platform::bare_window().up(); };
@@ -350,7 +350,7 @@ int rockbottom::gui_main(int argc, char** argv) {
         if (mine) ::unsetenv("MAYAG_BACKEND");   // the window's own choice
         if (*g_panel_left == kToTerminal) return freedesktop::open_terminal() ? 0 : 1;
         const char* token = std::getenv("XDG_ACTIVATION_TOKEN");
-        return freedesktop::open_window(*g_panel_left, {}, token ? token : "") == 0 ? 0 : 1;
+        return freedesktop::open_window_or_terminal(*g_panel_left, token ? token : "") ? 0 : 1;
     }
 #endif
     return mayag::run<App>(std::move(cfg));

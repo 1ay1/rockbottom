@@ -8,7 +8,7 @@ Next: The window, the Dock icon and the menu-bar item come with the next release
 
 ## The window
 
-- `rb` opens it and puts Rockbottom in the menu bar. Close it, with [[⌘W]] or [[⌘Q]], and only the menu-bar item stays; the window's process ends and costs nothing. **Quit Rockbottom** in the item's menu ends both.
+- `rb` puts Rockbottom in the menu bar; `rb` again opens the window. Close it, with [[⌘W]] or [[⌘Q]], and only the menu-bar item stays; the window's process ends and costs nothing. **Quit Rockbottom** in the item's menu ends both.
 - `rb --install-app`, or **Add to Applications** in the Rockbottom menu, makes Rockbottom.app, so it is in Spotlight and the Dock.
 - **The Dock icon is live**: its bars are the last seconds of CPU. **Live Dock Icon** in the menu turns that off.
 - Double-click the top to fill the screen. It follows your own setting for title bars.

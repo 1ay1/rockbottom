@@ -193,9 +193,9 @@ struct Config {
                 "rockbottom — a calmer system monitor\n\n"
                 "usage: rb [options]\n\n"
 #if RB_HAS_GUI
-                "  (nothing)         open the window, with an icon in the menu bar or tray\n"
-                "                    that stays when it is closed; without a screen (ssh,\n"
-                "                    a console), the terminal version\n"
+                "  (nothing)         start in the background, as an icon in the menu bar or\n"
+                "                    tray; if rb is running already, open the window; where\n"
+                "                    there can't be one (ssh, a console), the terminal version\n"
                 "  --tui             the terminal version, right here\n"
 #if MAYA_PLATFORM_MACOS
                 "  --install-app     add Rockbottom to your Applications\n"

@@ -188,6 +188,8 @@ void test_faces() {
     check(face({"--window"}, false) == Window, "unless it is insisted on");
     check(rockbottom::without_window_args({"--show=cpu", "--sort=mem", "--zoom", "1.2", "--theme", "nord", "--tree"}) == std::vector<std::string_view>{"--sort=mem", "--tree"},
           "and then the terminal isn't asked for what only a window can do");
+    check(rockbottom::without_window_args({"--window", "--show=", "--tree"}) == std::vector<std::string_view>{"--tree"} && face({"--show="}) == Window && rockbottom::draws({"--png", "/tmp"}) && !rockbottom::draws({"--window"}),
+          "nor when it stands in for a window that wouldn't open");
     check(face({"--flat"}) == Terminal && face({"--selfcheck"}) == Terminal && face({"--tray"}) == Terminal, "the terminal's own options stay its own");
     check(face({"--refresh=500"}) == Window && face({"--refresh=500"}, false) == Terminal && face({"--font=Inter"}) == Window && rockbottom::without_window_args({"--font=Inter", "--refresh=500"}) == std::vector<std::string_view>{"--refresh=500"},
           "both can refresh at another rate, and only the window has fonts");

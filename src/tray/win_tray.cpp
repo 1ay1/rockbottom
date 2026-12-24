@@ -1061,6 +1061,35 @@ void ensure_running() {
     if (!tray_running()) (void)spawn_host();
 }
 
+bool raise_window() {
+    const HWND w = ::FindWindowW(L"mayag.window", L"Rockbottom");
+    if (!w) return false;
+    if (::IsIconic(w)) ::ShowWindow(w, SW_RESTORE);
+    ::SetForegroundWindow(w);
+    return true;
+}
+
+bool open_terminal() {
+    const std::wstring exe = exe_path();
+    std::wstring cmd = L"\"" + exe + L"\" --tui";
+    STARTUPINFOW si{};
+    si.cb = sizeof si;
+    PROCESS_INFORMATION pi{};
+    if (!::CreateProcessW(exe.c_str(), cmd.data(), nullptr, nullptr, FALSE, CREATE_NEW_CONSOLE, nullptr, nullptr, &si, &pi)) return false;
+    ::CloseHandle(pi.hThread);
+    ::CloseHandle(pi.hProcess);
+    return true;
+}
+
+bool start_first() {
+    if (tray_running() || ::FindWindowW(L"mayag.window", L"Rockbottom") || spawn_host() != 0) return false;
+    // until it is up, so that an rb right after this one finds it
+    for (int i = 0; i < 200 && !tray_running(); ++i) ::Sleep(10);
+    if (!tray_running()) return false;
+    std::puts("rockbottom is in the notification area. rb again opens the window, rb --tui the terminal version.");
+    return true;
+}
+
 int start() {
     if (tray_running()) {
         std::puts("rockbottom is already running in the notification area.");

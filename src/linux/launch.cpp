@@ -332,6 +332,10 @@ bool open_terminal() {
 
 void open_url(const char* url) { (void)spawn_detached("xdg-open", {url}); }
 
+bool open_window_or_terminal(const std::string& where, const std::string& token) {
+    return open_window(where, {}, token) == 0 || open_terminal();
+}
+
 int hand_over(int argc, char** argv) {
     std::string where;
     std::vector<std::string> more;
@@ -351,11 +355,7 @@ int hand_over(int argc, char** argv) {
         if (a.starts_with("--show=")) where = a.substr(7);
         else more.emplace_back(a);
     }
-    if (const int err = open_window(where, more, token)) {
-        std::fprintf(stderr, "rb: couldn't open the window (%s); rb --window says why, rb --tui is the terminal version\n", std::strerror(err));
-        return 1;
-    }
-    return 0;
+    return open_window(where, more, token) == 0 ? 0 : kNoWindow;
 }
 
 // ── among the applications ──────────────────────────────────────────────────
@@ -400,7 +400,8 @@ constexpr const char* kIcon =
 std::string desktop_entry(const std::string& exe) {
     const std::string run = exec_quoted(exe);
 #if RB_HAS_GUI
-    const std::string main = "Exec=" + run + "\nTerminal=false\nStartupWMClass=" + kAppId + "\n";
+    // a click there wants to see something: the window, wherever it is
+    const std::string main = "Exec=" + run + " --show=\nTerminal=false\nStartupWMClass=" + kAppId + "\n";
     const std::string actions =
         "Actions=processes;terminal;\n\n"
         "[Desktop Action processes]\nName=Processes\nExec=" + run + " --show=processes\n\n"

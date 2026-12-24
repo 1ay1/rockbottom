@@ -40,7 +40,12 @@
 <article><p class="hung next"><span class="tag">next</span>The window is not in 0.8.0. It comes with the next release; until then, <a href="/rockbottom/build/">build from source</a>.</p>
 <figure><a class="only-dark" href="/rockbottom/img/window-overview-dark.webp"><img src="/rockbottom/img/window-overview-dark.webp" width="1280" height="800" loading="lazy" decoding="async" alt="The Overview page: dials for CPU, memory, disk and GPU, the last hour, apps as tiles, the busiest processes, network and disk"></a><a class="only-light" href="/rockbottom/img/window-overview-light.webp"><img src="/rockbottom/img/window-overview-light.webp" width="1280" height="800" loading="lazy" decoding="async" alt="The Overview page: dials for CPU, memory, disk and GPU, the last hour, apps as tiles, the busiest processes, network and disk"></a><figcaption>Overview: where it opens</figcaption></figure>
 <h2 id="opening-it"><a class="anchor" href="#opening-it" aria-label="Link to this section"></a>Opening it</h2>
-<p><code class="cmd">rb</code> opens the window wherever there is a screen, gives you your prompt back, and stays when the terminal closes. Running <code class="cmd">rb</code> again goes to the window that's already open. Over ssh, or without a screen, you get <a href="/rockbottom/terminal/">the terminal version</a> instead; <code class="cmd">rb --tui</code> always gives you that one.</p>
+<p><code class="cmd">rb</code> starts in the background, as <a href="/rockbottom/tray/">the icon in your tray or menu bar</a>, and gives you your prompt back. Once it is running, <code class="cmd">rb</code> opens the window, and so does the icon's menu; if that is open too, you go to it. Closing the window leaves the icon.</p>
+<ul>
+<li><strong>No tray here?</strong> Then the first <code class="cmd">rb</code> opens the window.</li>
+<li><strong>No window here?</strong> Over ssh, without a screen, or if it won't open, you get <a href="/rockbottom/terminal/">the terminal version</a>.</li>
+<li><code class="cmd">rb --tui</code> is always the terminal version.</li>
+</ul>
 <h2 id="the-pages"><a class="anchor" href="#the-pages" aria-label="Link to this section"></a>The pages</h2>
 <p><kbd>1</kbd> to <kbd>9</kbd> and <kbd>0</kbd> go to them, or click in the sidebar, which keeps every level in view.</p>
 <ul>

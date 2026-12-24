@@ -454,6 +454,18 @@ int start() {
     return 0;
 }
 
+bool start_first() {
+    if (mac::bundled() && ::getppid() == 1) return false;   // opened from Finder or the Dock: they want the window
+    if (::geteuid() == 0 || !rb_tray_ui_available() || mac::lock_holder(mac::kTrayLock) || mac::lock_holder(mac::kWindowLock)) return false;
+    const std::string dir = mac::support_dir(), exe = mac::exe_path();
+    if (dir.empty() || exe.empty() || spawn_host(exe) != 0) return false;
+    // until it is up, so that an rb right after this one finds it
+    for (int i = 0; i < 200 && !mac::lock_holder(mac::kTrayLock); ++i) ::usleep(10'000);
+    if (!mac::lock_holder(mac::kTrayLock)) return false;
+    std::puts("rockbottom is in the menu bar. rb again opens the window, rb --tui the terminal version.");
+    return true;
+}
+
 int host() {
     if (::geteuid() == 0 || !rb_tray_ui_available()) return 1;
     const std::string dir = mac::support_dir(), exe = mac::exe_path();

@@ -44,8 +44,9 @@ int spawn_detached(const std::string& exe, const std::vector<std::string>& args)
 int open_window(const std::string& where, const std::vector<std::string>& more = {});
 
 /// For main(): the exit status when the window is now someone else's job, -1
-/// when this process is to be the window itself.
+/// when this process is to be the window itself, kNoWindow if it won't open.
 int hand_over(int argc, char** argv);
+inline constexpr int kNoWindow = -2;
 
 /// Rockbottom.app, made out of this binary: `dir`, or "" for /Applications, or
 /// ~/Applications where that isn't writable. Prints where it went.

@@ -42,9 +42,15 @@ enum class Face { Window, Terminal };
         const std::string_view a = args[i];
         if (a == "--zoom" || a == "--theme" || a == "--samples") ++i;
         else if (a == "--size") i += 2;
-        else if (a != "--all-themes" && a != "--demo" && a != "--tray-panel" && !a.starts_with("--show=") && !a.starts_with("--font=") && !a.starts_with("--recent=")) out.push_back(a);
+        else if (a != "--window" && a != "--all-themes" && a != "--demo" && a != "--tray-panel" && !a.starts_with("--show=") && !a.starts_with("--font=") && !a.starts_with("--recent=")) out.push_back(a);
     }
     return out;
+}
+
+/// Whether it only draws to files: then no window is no reason for a terminal.
+[[nodiscard]] inline bool draws(const std::vector<std::string_view>& args) {
+    for (const std::string_view a : args) if (a == "--png") return true;
+    return false;
 }
 
 }  // namespace rockbottom

@@ -23,6 +23,10 @@ A "no" isn't always a fault: some things need root, and some your system [doesn'
 
 Open a new terminal: the installer changed your PATH, and the one you have open doesn't know yet. Still nothing? Run `~/.local/bin/rb`. If that works, add `~/.local/bin` to your PATH.
 
+## I ran `rb` and no window opened
+
+It went into the background: look for its icon in your tray or menu bar. Run `rb` once more, or choose the window in the icon's menu.
+
 ## I get the terminal instead of the window
 
 - Version 0.8.0 only has the terminal version. `rb --version` tells.

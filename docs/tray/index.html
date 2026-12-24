@@ -39,7 +39,7 @@
 <p class="meta"><button type="button" class="js-only" data-copy-page>copy page</button><a href="/rockbottom/tray/index.md">view .md</a><a href="https://github.com/1ay1/rockbottom/edit/master/site/pages/08-tray.md">edit</a></p>
 <article><p class="hung next"><span class="tag">next</span>The Linux tray and the Mac's menu-bar item come with the next release. The Windows icon is in 0.8.0; there a click opens the terminal version.</p>
 <figure class="narrow"><a class="only-dark" href="/rockbottom/img/window-panel-dark.webp"><img src="/rockbottom/img/window-panel-dark.webp" width="404" height="713" loading="lazy" decoding="async" alt="The panel: verdict, four dials, the last hour, network, and the top apps"></a><a class="only-light" href="/rockbottom/img/window-panel-light.webp"><img src="/rockbottom/img/window-panel-light.webp" width="404" height="713" loading="lazy" decoding="async" alt="The panel: verdict, four dials, the last hour, network, and the top apps"></a><figcaption>the panel on Linux, a click on the icon away</figcaption></figure>
-<p>It starts with the window and stays when you close it. <code class="cmd">rb --tray</code> starts it alone, and <strong>Start at Login</strong> (<strong>Start with Windows</strong>) in its menu does that for you. The icon shows the last seconds of CPU and only changes colour when the verdict says something is wrong. It never sends notifications.</p>
+<p><code class="cmd">rb</code> starts it, and <code class="cmd">rb</code> again opens the window. It stays when you close that. <strong>Start at Login</strong> (<strong>Start with Windows</strong>) in its menu has it there from the start. The icon shows the last seconds of CPU and only changes colour when the verdict says something is wrong. It never sends notifications.</p>
 <h2 id="the-panel-on-linux-and-macos"><a class="anchor" href="#the-panel-on-linux-and-macos" aria-label="Link to this section"></a>The panel, on Linux and macOS</h2>
 <p>Click the icon. The verdict, dials, the last minute or the last hour with who was busy in it, the network and the top apps. Anything you click opens in the window.</p>
 <p><strong>What just happened?</strong> Choose the hour and point at the spike: it names the time and the apps. The busiest moment is named without asking.</p>
@@ -67,7 +67,7 @@
 <li>Point at it for health, CPU, RAM, GPU, network and the busiest process.</li>
 <li>Right-click for live readings, the busiest processes and <strong>Memory hogs</strong>, each with <strong>End task</strong>, <strong>Open file location</strong> and <strong>Copy command line</strong>.</li>
 <li>Three styles: CPU history with a memory gauge, CPU as a number, or CPU, memory and GPU meters.</li>
-<li><code class="cmd">rb --no-tray</code> opens rb without it. It uses about 0.5% of one core and 25 MB.</li>
+<li><code class="cmd">rb --tui --no-tray</code> opens the terminal version without it. It uses about 0.5% of one core and 25 MB.</li>
 </ul></article>
 <nav class="around" aria-label="Next pages"><a rel="prev" href="/rockbottom/processes/"><span>previous</span>Processes</a><a rel="next" href="/rockbottom/themes/"><span>next</span>Themes and fonts</a></nav>
 </main>

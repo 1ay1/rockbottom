@@ -6,7 +6,11 @@ Next: The window is not in 0.8.0. It comes with the next release; until then, [b
 
 ## Opening it
 
-`rb` opens the window wherever there is a screen, gives you your prompt back, and stays when the terminal closes. Running `rb` again goes to the window that's already open. Over ssh, or without a screen, you get [the terminal version](https://1ay1.github.io/rockbottom/terminal/) instead; `rb --tui` always gives you that one.
+`rb` starts in the background, as [the icon in your tray or menu bar](https://1ay1.github.io/rockbottom/tray/), and gives you your prompt back. Once it is running, `rb` opens the window, and so does the icon's menu; if that is open too, you go to it. Closing the window leaves the icon.
+
+- **No tray here?** Then the first `rb` opens the window.
+- **No window here?** Over ssh, without a screen, or if it won't open, you get [the terminal version](https://1ay1.github.io/rockbottom/terminal/).
+- `rb --tui` is always the terminal version.
 
 ## The pages
 

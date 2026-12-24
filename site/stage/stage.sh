@@ -33,5 +33,5 @@ ip link set eth0 up
 ip link set far up
 CAST=$(cat "$here/cast.txt")
 export CAST
-PATH=$here/../../build/gui:$PATH
+PATH=$here/../../build:$PATH
 exec "$BIN/systemd" "$@"

@@ -20,7 +20,7 @@ The same program, in Windows' words, with an icon in the notification area.
 
 Running `rb` puts a live icon in the notification area, and it stays after you close rb. Point, click, right-click: [what each does](https://1ay1.github.io/rockbottom/tray/#windows).
 
-Next: In 0.8.0 `rb` opens the terminal version. From the next release it opens the window, and **Open in a terminal** in the icon's menu starts the other one.
+Next: In 0.8.0 `rb` opens the terminal version. From the next release it starts the icon, `rb` again opens the window, and `rb --tui` or **Open in a terminal** in the icon's menu is the terminal version.
 
 ## Without administrator rights
 

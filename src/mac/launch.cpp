@@ -281,11 +281,7 @@ int hand_over(int argc, char** argv) {
     }
     // opened from Finder or the Dock: launchd's child, and already the app
     if (bundled() && ::getppid() == 1 && hold_lock(kWindowLock)) return -1;
-    if (const int err = open_window(where, more)) {
-        std::fprintf(stderr, "rb: couldn't open the window (%s); rb --tui is the terminal version\n", std::strerror(err));
-        return 1;
-    }
-    return 0;
+    return open_window(where, more) == 0 ? 0 : kNoWindow;
 }
 
 // ── Rockbottom.app ──────────────────────────────────────────────────────────

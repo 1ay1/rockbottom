@@ -1,7 +1,7 @@
 #!/bin/sh
 # Take every picture on the site again, dark and light, into docs/img. The window
 # draws itself to files and the terminal is a private one: nothing opens on screen.
-# Needs build/gui/rb, unshare, magick, google-chrome and python's pyte.
+# Needs build/rb, unshare, magick, google-chrome and python's pyte.
 #   site/stage/shots.sh [dark|light]
 set -e
 here=$(cd "$(dirname "$0")" && pwd)

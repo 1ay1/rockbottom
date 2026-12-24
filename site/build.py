@@ -12,7 +12,7 @@ In a page, besides Markdown:
     Note: / Tip: / Next: ...      a paragraph with its label in the margin. "Next" is
                                   for what is not in RELEASED yet, and disappears
                                   when NEXT is turned off for a release.
-    ```run rb --help              the program's real output (build/gui/rb)
+    ```run rb --help              the program's real output (build/rb)
 """
 import html, json, re, shutil, subprocess, sys, tempfile
 from datetime import date
@@ -77,7 +77,7 @@ def fence(match):
     lang, arg, code = match[1], match[2].strip(), match[3]
     if lang == "run":
         rb, *args = arg.split()
-        code = subprocess.run([root / "build/gui/rb", *args], capture_output=True, text=True, check=True).stdout
+        code = subprocess.run([root / "build/rb", *args], capture_output=True, text=True, check=True).stdout
         return f'<div class="code"><span class="from">{html.escape(arg)}</span><pre><code>{html.escape(code)}</code></pre></div>\n'
     lines = []
     for line in code.rstrip("\n").split("\n"):

@@ -60,9 +60,11 @@ rights; the same line updates it. [Details, options and uninstalling](https://1a
 - **It looks how you like.** [Over 600 themes](https://1ay1.github.io/rockbottom/themes/),
   tried on live, and any font you have.
 
-`rb` opens [the window](https://1ay1.github.io/rockbottom/window/) where there is
-a screen, and [the terminal version](https://1ay1.github.io/rockbottom/terminal/)
-over ssh or without one. `rb --tui` is always the terminal:
+`rb` starts in the background, as an icon in your tray or menu bar. `rb` again
+opens [the window](https://1ay1.github.io/rockbottom/window/). Where there can't
+be one, as over ssh, you get
+[the terminal version](https://1ay1.github.io/rockbottom/terminal/), and
+`rb --tui` is always that:
 
 <picture>
   <source media="(prefers-color-scheme: light)" srcset="docs/img/term-main-light.webp">

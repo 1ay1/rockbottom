@@ -5,11 +5,9 @@
 //   rb --tray        start the tray companion and return the prompt
 //   rb --tray-host   the companion itself; started by the above or at sign-in
 //
-// On Windows a plain `rb` also makes sure the companion is running (`rb
-// --no-tray` skips it). On macOS it is opt-in: menu bar space is scarce, and
-// apps there don't add themselves to it unasked.
-//
-// On Linux the window brings it along, where something shows tray icons
+// A plain `rb` starts it when no rb is running, and opens the window when one
+// is. The window brings it along too (on Windows so does the terminal version,
+// unless --no-tray). On Linux something has to show tray icons
 // (StatusNotifierItem: KDE, waybar, GNOME with an extension).
 
 #include <maya/platform/detect.hpp>
@@ -23,10 +21,18 @@ int start();
 // Run the companion's event loop until Exit.
 int host();
 
+// For a plain `rb`: go into the background as the companion, and say so. False
+// if rb is running already or can't have an icon here: then the window opens.
+bool start_first();
+
 #if MAYA_PLATFORM_WIN32
 // Start the companion if it isn't running. Silent, never fails loudly: the
 // TUI is what the user asked for, the tray is a bonus.
 void ensure_running();
+// Bring the window forward if it is open.
+bool raise_window();
+// rb --tui in a console of its own.
+bool open_terminal();
 #elif MAYA_PLATFORM_MACOS
 // Draw the panel and every icon style to PNGs in `dir` without showing
 // anything on screen (`rb --tray-render=DIR`, a development and CI aid).

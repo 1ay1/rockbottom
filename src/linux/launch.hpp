@@ -56,11 +56,14 @@ int spawn_detached(const std::string& exe, const std::vector<std::string>& args,
 int open_window(const std::string& where, const std::vector<std::string>& more = {}, const std::string& token = {});
 /// rb --tui in the user's terminal. False if none was found.
 bool open_terminal();
+/// The window, or the terminal version where it won't open.
+bool open_window_or_terminal(const std::string& where, const std::string& token);
 void open_url(const char* url);
 
 /// For main(): the exit status when the window is now someone else's job, -1
-/// when this process is to be the window itself.
+/// when this process is to be the window itself, kNoWindow if it won't open.
 int hand_over(int argc, char** argv);
+inline constexpr int kNoWindow = -2;
 
 /// Put rb among the applications: a .desktop file and an icon, in `dir` or the
 /// user's own ~/.local/share. Prints where it went.

@@ -4,7 +4,7 @@ A small live icon that stays when the window is closed, and a panel behind it.
 
 Next: The Linux tray and the Mac's menu-bar item come with the next release. The Windows icon is in 0.8.0; there a click opens the terminal version.
 
-It starts with the window and stays when you close it. `rb --tray` starts it alone, and **Start at Login** (**Start with Windows**) in its menu does that for you. The icon shows the last seconds of CPU and only changes colour when the verdict says something is wrong. It never sends notifications.
+`rb` starts it, and `rb` again opens the window. It stays when you close that. **Start at Login** (**Start with Windows**) in its menu has it there from the start. The icon shows the last seconds of CPU and only changes colour when the verdict says something is wrong. It never sends notifications.
 
 ## The panel, on Linux and macOS
 
@@ -37,4 +37,4 @@ bindsym $mod+m exec rb --tray-panel
 - Point at it for health, CPU, RAM, GPU, network and the busiest process.
 - Right-click for live readings, the busiest processes and **Memory hogs**, each with **End task**, **Open file location** and **Copy command line**.
 - Three styles: CPU history with a memory gauge, CPU as a number, or CPU, memory and GPU meters.
-- `rb --no-tray` opens rb without it. It uses about 0.5% of one core and 25 MB.
+- `rb --tui --no-tray` opens the terminal version without it. It uses about 0.5% of one core and 25 MB.
