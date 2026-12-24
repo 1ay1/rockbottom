@@ -99,6 +99,8 @@ public:
         login_ = freedesktop::starts_at_login();
         sampler_.set_want_ports(false);
         sampler_.set_want_accounts(false);
+        sampler_.set_gpu_use(Sampler::GpuUse::OnAsk);   // only the menu shows it
+        sampler_.ask_gpu();                             // whether there is one, for its line there
         (void)sampler_.sample(SortKey::Cpu, /*fast=*/true);   // prime the deltas
         freedesktop::serve_past(&pack_hour);
         redraw();   // a bar asks for the icon the moment it hears of the item
@@ -114,8 +116,13 @@ public:
             // Without a tray to be in there would be no way to see it or quit
             // it. A bar being restarted, or still starting, is back sooner.
             if (!listed_ && now - alone_since_ > 30s) return 0;
+            if (gpu_asked_ && sampler_.gpu_told()) {
+                gpu_asked_ = false;
+                gpu_at_ = now;
+                rebuild();
+            }
             const auto wait = std::chrono::ceil<std::chrono::milliseconds>(due - Clock::now()).count();
-            if (const auto m = bus_.next(static_cast<int>(std::clamp<std::int64_t>(wait, 0, 2000)))) answer(*m);
+            if (const auto m = bus_.next(static_cast<int>(std::clamp<std::int64_t>(wait, 0, gpu_asked_ ? 20 : 2000)))) answer(*m);
         }
         return 0;
     }
@@ -128,7 +135,7 @@ private:
     void sample() {
         const auto now = Clock::now();
         const bool full = jumped_ || now >= full_due_;
-        sampler_.set_gauges_only(!full, true);
+        sampler_.set_gauges_only(!full);
         sampler_.set_sensor_period(std::chrono::seconds(30));
         Snapshot s = sampler_.sample(SortKey::Cpu);
         const double secs = std::chrono::duration<double>(now - at_).count();
@@ -212,7 +219,8 @@ private:
         rule();
         go(2, "CPU  " + percent(cpu_) + (seen_.cpu.temp_c > 0 ? "  \u00b7  " + std::to_string(std::lround(seen_.cpu.temp_c)) + " \u00b0C" : ""), "cpu");
         go(3, "Memory  " + percent(mem_) + "  \u00b7  " + humanize_bytes(seen_.mem.used) + " of " + humanize_bytes(seen_.mem.total), "memory");
-        if (!seen_.gpus.empty() && seen_.gpus.front().usage_known) go(4, "Graphics  " + percent(seen_.gpus.front().usage.v), "graphics");
+        // read when the menu opens; the line is there before the figure is, so that nothing moves under the pointer
+        if (const auto& g = sampler_.gpus(); !g.empty() && g.front().usage_known) go(4, "Graphics" + (Clock::now() - gpu_at_ < 30s ? "  " + percent(g.front().usage.v) : ""), "graphics");
         for (const auto& d : seen_.disks) if (d.mount == "/") { go(5, "Disk  " + percent(d.usage().v) + "  \u00b7  " + humanize_bytes(Bytes{d.total.value - std::min(d.total.value, d.used.value)}) + " free", "disks"); break; }
         go(6, "Network  \u2193 " + rate(rx_) + "  \u2191 " + rate(tx_), "network");
         if (seen_.battery.present) go(7, "Battery  " + std::to_string(seen_.battery.percent) + "%", "sensors");
@@ -241,6 +249,13 @@ private:
         bus_.signal(kMenuPath, kMenu, "LayoutUpdated", "ui", std::move(w.out));
     }
 
+    /// Up to date, if not at once then in a moment.
+    void menu_opens() {
+        full_due_ = {};
+        if (Clock::now() - gpu_at_ < 1s) return;   // said twice, or by another bar
+        sampler_.ask_gpu();
+        gpu_asked_ = true;
+    }
     void chosen(int id) {
         if (id == kQuit) {   // both of them, as the menu says
             if (const int pid = freedesktop::lock_holder(freedesktop::kWindowLock); pid > 1) (void)::kill(pid, SIGTERM);
@@ -421,6 +436,7 @@ private:
                 const std::string what = r.str();
                 bus_.reply(m);
                 if (r.ok() && what == "clicked") chosen(id);
+                else if (r.ok() && what == "opened" && id == 0) menu_opens();
                 return;
             }
             if (m.member == "EventGroup") {
@@ -439,11 +455,12 @@ private:
                 return;
             }
             if (m.member == "AboutToShow") {
-                full_due_ = {};   // up to date, if not at once then in a moment
+                menu_opens();
                 w.boolean(false);
                 return bus_.reply(m, "b", std::move(w.out));
             }
             if (m.member == "AboutToShowGroup") {
+                menu_opens();
                 w.array(4, [] {});
                 w.array(4, [] {});
                 return bus_.reply(m, "aiai", std::move(w.out));
@@ -508,8 +525,8 @@ private:
     std::uint32_t      revision_ = 0;
     IconStyle          style_ = IconStyle::History;
     double             cpu_ = 0, mem_ = 0, cpu_then_ = 0, busy_ = 0, span_ = 0, rx_ = 0, tx_ = 0;
-    bool               login_ = false, listed_ = false, jumped_ = false, quit_ = false, urgent_ = false;
-    Clock::time_point  at_{}, full_due_{}, alone_since_ = Clock::now(), calm_at_ = Clock::now(), clicked_at_{};
+    bool               login_ = false, gpu_asked_ = true, listed_ = false, jumped_ = false, quit_ = false, urgent_ = false;
+    Clock::time_point  at_{}, gpu_at_{}, full_due_{}, alone_since_ = Clock::now(), calm_at_ = Clock::now(), clicked_at_{};
 };
 
 /// Whether anything here shows tray icons.

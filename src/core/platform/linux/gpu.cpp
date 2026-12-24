@@ -213,6 +213,19 @@ bool has_nvidia_card() {
     return false;
 }
 
+/// Every NVIDIA card has switched itself off (a laptop's, with nothing to
+/// draw). Asking nvidia-smi would wake it, for watts.
+bool nvidia_asleep() {
+    bool any = false;
+    for (int i = 0; i < 8; ++i) {
+        const std::string dev = "/sys/class/drm/card" + std::to_string(i) + "/device/";
+        if (trim(first_line(slurp(dev + "vendor"))) != "0x10de") continue;
+        if (trim(first_line(slurp(dev + "power/runtime_status"))) != "suspended") return false;
+        any = true;
+    }
+    return any;
+}
+
 bool nvidia_smi_exists() {
     return fs::exists("/usr/bin/nvidia-smi") || fs::exists("/bin/nvidia-smi") ||
            fs::exists("/usr/local/bin/nvidia-smi");
@@ -230,7 +243,7 @@ constexpr const char* kSmiLean = "--query-gpu=" RB_SMI_FIELDS;
 constexpr const char* kSmiQuery = "--query-gpu=" RB_SMI_FIELDS ",power.limit,fan.speed";
 #undef RB_SMI_FIELDS
 
-void collect_nvidia(std::vector<GpuInfo>& out, bool with_procs, bool detail, SmiStream& stream) {
+void collect_nvidia(std::vector<GpuInfo>& out, bool with_procs, bool detail, SmiStream* stream) {
     // Launch the two independent per-process queries FIRST (when needed) so
     // their subprocess latency overlaps the query-gpu fork + all parsing.
     // pmon is the slowest (~80ms), so kicking it off up front hides most of it
@@ -248,17 +261,18 @@ void collect_nvidia(std::vector<GpuInfo>& out, bool with_procs, bool detail, Smi
     // per sample instead of ~12ms per spawn). If it has nothing fresh yet
     // (first tick, or it's restarting), fall back to a one-shot run.
     // It asks for what is shown now: started anew when that changes.
-    if (static const std::string exe = resolve_exe("nvidia-smi"); !exe.empty()) {
+    // Without a stream it is a one-shot run every time.
+    if (static const std::string exe = resolve_exe("nvidia-smi"); stream && !exe.empty()) {
         std::vector<std::string> argv{exe, detail ? kSmiQuery : kSmiLean, "--format=csv,noheader,nounits", "-lms", "1000"};
-        if (!stream.running() || stream.argv() != argv) {
-            stream.stop();
-            stream.start(std::move(argv));
+        if (!stream->running() || stream->argv() != argv) {
+            stream->stop();
+            stream->start(std::move(argv));
         }
     }
     std::string res;
-    if (!stream.latest(res, std::chrono::milliseconds(2500))) {
-        static const char* const q[] = {
-            "nvidia-smi", kSmiQuery, "--format=csv,noheader,nounits", nullptr};
+    if (!stream || !stream->latest(res, std::chrono::milliseconds(2500))) {
+        const char* const q[] = {
+            "nvidia-smi", stream || detail ? kSmiQuery : kSmiLean, "--format=csv,noheader,nounits", nullptr};
         res = run_argv(q);
     }
     if (res.empty()) return;
@@ -683,6 +697,17 @@ void Sampler::sample_gpu(std::vector<GpuInfo>& gpus, bool with_procs) {
     // slower cadence, so on the ticks we skip them the panel keeps showing the
     // last-known apps rather than flickering empty. Keyed by GPU name.
     std::vector<std::pair<std::string, std::vector<GpuProc>>> prev_procs;
+    const bool watch = gpu_use_.load(std::memory_order_relaxed) == GpuUse::Watch;
+    std::vector<GpuInfo> dozing;   // an NVIDIA card left asleep, as last seen but idle
+    if (!watch && nvidia_asleep())
+        for (GpuInfo g : gpus)
+            if (g.vendor == "NVIDIA") {
+                g.usage = g.enc_usage = g.dec_usage = {};
+                g.power_w = 0;
+                g.temp_c = 0;
+                g.core_clock = g.mem_clock = {};
+                dozing.push_back(std::move(g));
+            }
     if (!with_procs)
         for (auto& g : gpus)
             if (!g.procs.empty()) prev_procs.emplace_back(g.name, std::move(g.procs));
@@ -708,8 +733,9 @@ void Sampler::sample_gpu(std::vector<GpuInfo>& gpus, bool with_procs) {
     }();
     if (!have_gpu) return;
 
-    if (have_nvidia)
-        collect_nvidia(gpus, with_procs, want_gpu_detail_.load(std::memory_order_relaxed), smi_stream());
+    if (!dozing.empty()) gpus = std::move(dozing);
+    else if (have_nvidia && (watch || !nvidia_asleep()))
+        collect_nvidia(gpus, with_procs, want_gpu_detail_.load(std::memory_order_relaxed), watch ? &smi_stream() : nullptr);
     collect_amd(gpus);
     collect_intel(gpus);
     if (have_mobile) collect_mobile(gpus, ram_total_.value);
@@ -788,9 +814,7 @@ void Sampler::sample_gpu(std::vector<GpuInfo>& gpus, bool with_procs) {
         int idx = static_cast<int>(i);
         auto& rings = gpu_hist_[idx];
         int& len = gpu_hist_len_[idx];
-        push_hist(rings.first, len, static_cast<float>(gpus[i].usage.v));
-        int mlen = len;   // mem ring advances in lockstep
-        push_hist(rings.second, mlen, static_cast<float>(gpus[i].mem_usage.v));
+        push_hist2(rings.first, rings.second, len, static_cast<float>(gpus[i].usage.v), static_cast<float>(gpus[i].mem_usage.v));
         gpus[i].util_history = rings.first;
         gpus[i].mem_history = rings.second;
         gpus[i].hist_len = len;

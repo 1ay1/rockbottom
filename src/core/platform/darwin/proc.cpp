@@ -198,17 +198,7 @@ void Sampler::sample_procs(Snapshot& snap, SortKey sort, double dt) {
             np.cpu_hist = prev_it->second.cpu_hist;
             np.cpu_hist_len = prev_it->second.cpu_hist_len;
         }
-        {
-            auto& ring = np.cpu_hist;
-            int& rl = np.cpu_hist_len;
-            const float sample = static_cast<float>(std::clamp(cpu_pct / 100.0, 0.0, 1.0));
-            if (rl < static_cast<int>(ring.size())) {
-                ring[static_cast<std::size_t>(rl++)] = sample;
-            } else {
-                std::move(ring.begin() + 1, ring.end(), ring.begin());
-                ring.back() = sample;
-            }
-        }
+        sys::push_hist(np.cpu_hist, np.cpu_hist_len, static_cast<float>(std::clamp(cpu_pct / 100.0, 0.0, 1.0)));
         ProcInfo p;
         p.pid = pid;
         p.ppid = static_cast<int>(tai.pbsd.pbi_ppid);

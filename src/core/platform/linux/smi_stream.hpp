@@ -116,7 +116,7 @@ private:
         char buf[4096];
         while (!stop_.load()) {
             pollfd pfd{p[0], POLLIN, 0};
-            const int pr = ::poll(&pfd, 1, 200);
+            const int pr = ::poll(&pfd, 1, burst.empty() ? -1 : 160);   // stop() kills the child, which ends the pipe
             if (pr < 0 && errno == EINTR) continue;
             if (pr < 0) break;
             const auto now = clock::now();

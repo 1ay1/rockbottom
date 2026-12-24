@@ -58,6 +58,18 @@ namespace rockbottom::gui {
 inline std::atomic<int> g_inspected{0};
 /// Goes up when something was just done that the next sample should show soon.
 inline std::atomic<int> g_nudge{0};
+/// Nobody can see the window (another workspace, minimised, the screen off):
+/// it is sampled as seldom as the hour allows, and not drawn.
+inline std::atomic<bool> g_unseen{false};
+inline constexpr std::chrono::milliseconds kUnseen{10'000};
+/// The sampling thread sleeps on this until it is time, or until one of the
+/// above changes.
+inline std::mutex g_sampler_lock;
+inline std::condition_variable_any g_sampler_bell;
+inline void ring_sampler() {
+    { const std::lock_guard hold(g_sampler_lock); }   // it is either asleep by now or has yet to look
+    g_sampler_bell.notify_all();
+}
 
 /// The theme the window opens in, an index into all_looks(). main() sets it.
 inline int g_first_look = 0;
@@ -84,9 +96,10 @@ inline std::vector<float> g_first_recent;
 struct Series {
     static constexpr std::size_t kKeep = 120;   // two minutes at one a second
     std::vector<float> v;
-    void push(double x) {
-        if (v.size() == kKeep) v.erase(v.begin());
-        v.push_back(static_cast<float>(x));
+    void push(double x, int times = 1) {
+        const auto n = std::min(static_cast<std::size_t>(std::max(times, 1)), kKeep);
+        if (v.size() + n > kKeep) v.erase(v.begin(), v.begin() + static_cast<std::ptrdiff_t>(v.size() + n - kKeep));
+        v.insert(v.end(), n, static_cast<float>(x));
     }
     /// The same past at another rate, `by` times as many samples, so that a
     /// chart's time still holds when the refresh changes.
@@ -214,6 +227,7 @@ struct App {
     };
 
     struct Sampled { Snapshot snap; };
+    struct Seen { bool now; };         // whether anyone can see the window
     struct Move { int by; bool tick = false; };
     struct Confirm {};
     struct Copy { std::string text; std::string what; };
@@ -233,7 +247,7 @@ struct App {
     struct TypeText { std::string text; };
     struct Quit {};
     using Change = Edit<Model>;
-    using Msg = std::variant<Sampled, Move, Confirm, Copy, Press, Zoom, Wm, Tick, Point, FontIn, Told, Past, Paste, Pasted, TypeKey, TypeText, Quit, Keyed, Focus, Change>;
+    using Msg = std::variant<Sampled, Seen, Move, Confirm, Copy, Press, Zoom, Wm, Tick, Point, FontIn, Told, Past, Paste, Pasted, TypeKey, TypeText, Quit, Keyed, Focus, Change>;
     using Cmd = mayag::Cmd<Msg, set_title, write_clipboard, focus, read_clipboard, window_action, load_font>;
     using Sub = mayag::Sub<Msg>;
 
@@ -310,17 +324,17 @@ struct App {
         if (primed) {
             float hottest = 0;
             for (const auto& x : s.sensors) hottest = std::max(hottest, x.temp_c);
-            m.heat.push(static_cast<double>(hottest));
-            m.cpu.push(s.cpu.total.v);
-            m.sys.push(s.cpu.system.v);
-            m.mem.push(memory_share(s.mem));
-            m.bat.push(s.battery.percent / 100.0);
-            m.io.push(s.disk_io.read.per_sec + s.disk_io.write.per_sec);
-            m.rx.push(rx);
-            m.tx.push(tx);
-            m.rd.push(s.disk_io.read.per_sec);
-            m.wr.push(s.disk_io.write.per_sec);
-            m.gpu.push(s.gpus.empty() ? 0.0 : s.gpus.front().usage.v);
+            m.heat.push(static_cast<double>(hottest), s.hist_times);
+            m.cpu.push(s.cpu.total.v, s.hist_times);
+            m.sys.push(s.cpu.system.v, s.hist_times);
+            m.mem.push(memory_share(s.mem), s.hist_times);
+            m.bat.push(s.battery.percent / 100.0, s.hist_times);
+            m.io.push(s.disk_io.read.per_sec + s.disk_io.write.per_sec, s.hist_times);
+            m.rx.push(rx, s.hist_times);
+            m.tx.push(tx, s.hist_times);
+            m.rd.push(s.disk_io.read.per_sec, s.hist_times);
+            m.wr.push(s.disk_io.write.per_sec, s.hist_times);
+            m.gpu.push(s.gpus.empty() ? 0.0 : s.gpus.front().usage.v, s.hist_times);
         }
         m.apps = model::group_apps(s.procs);
         std::vector<tray::Hour::Load> loads;
@@ -330,6 +344,12 @@ struct App {
         arrive(m);
         return {};
     }
+    static Cmd update(Model&, Seen e) {
+        g_unseen.store(!e.now, std::memory_order_relaxed);
+        ring_sampler();   // what it comes back to is up to ten seconds old
+        return {};
+    }
+    static std::optional<Msg> on(const Model&, const SightEvent& e) { return Seen{e.seen}; }
     static double wall_clock() { return std::chrono::duration<double>(std::chrono::system_clock::now().time_since_epoch()).count(); }
     static Cmd update(Model& m, Move e) {
         if (m.all != All::None && m.opened) {   // the window came from that list, so the arrows walk it
@@ -372,6 +392,7 @@ struct App {
         if (ok > 0) {
             m.ticked.clear();
             g_nudge.fetch_add(1, std::memory_order_relaxed);
+            ring_sampler();
             if (k.sig == SIGTERM || k.sig == SIGKILL) { m.asked = k; m.patience = samples_in(5); }
         }
         return {};
@@ -560,6 +581,7 @@ struct App {
         const float by = static_cast<float>(was) / static_cast<float>(ms);
         for (Series* s : {&m.cpu, &m.sys, &m.mem, &m.gpu, &m.bat, &m.io, &m.rx, &m.tx, &m.rd, &m.wr, &m.heat, &m.open_mem, &m.open_io}) s->stretch(by);
         g_refresh.store(ms, std::memory_order_relaxed);
+        ring_sampler();
         save(m);
     }
     /// A quarter of a second slower or faster, as in the terminal version.
@@ -737,8 +759,8 @@ struct App {
         if (m.gone) return;
         m.seen = *p;
         for (int i = m.open_mem.v.empty() ? 0 : 1; i < 2; ++i) {   // the first twice: one point draws no line
-            m.open_mem.push(static_cast<double>(p->rss.value));
-            m.open_io.push(p->io_read.per_sec + p->io_write.per_sec);
+            m.open_mem.push(static_cast<double>(p->rss.value), m.snap.hist_times);
+            m.open_io.push(p->io_read.per_sec + p->io_write.per_sec, m.snap.hist_times);
         }
     }
 
@@ -806,6 +828,7 @@ struct App {
         say(m, name + (ok > 1 ? ": priority of " + std::to_string(ok) + " processes is now " : "'s priority is now ") + priority_word(nice)
                    + (first.empty() ? "" : ", but not for all of them"), !first.empty());
         g_nudge.fetch_add(1, std::memory_order_relaxed);
+        ring_sampler();
     }
     static std::string priority_word(int nice) {
         if (os::kWindows) return os::priority_class(nice);
@@ -902,6 +925,7 @@ struct App {
         m.seen = *p;
         if (m.open_mem.v.empty()) watch_opened(m);
         g_inspected.store(pid, std::memory_order_relaxed);
+        ring_sampler();
     }
     static void open(Model& m, int pid, Tab tab = Tab::Overview) {
         m.tab = tab;
@@ -917,6 +941,7 @@ struct App {
     static void close(Model& m) {
         m.opened = m.menu = 0;
         g_inspected.store(0, std::memory_order_relaxed);
+        ring_sampler();
     }
     static void show_tab(Model& m, Tab t) { if (m.tab != t) m.open_scroll = {}; m.tab = t; }
     static void open_menu(Model& m, int pid) {
@@ -951,6 +976,7 @@ struct App {
         m.page = p;
         m.page_scroll = {};
         g_page.store(static_cast<int>(p), std::memory_order_relaxed);
+        ring_sampler();
     }
     static void open_filter(Model& m) { go(m, Page::Processes); m.typing = m.drop_focus = true; }
     static void set_filter(Model& m, std::string_view q) { m.filter = {}; m.filter.insert(q); m.scroll.offset = {}; }
@@ -1022,12 +1048,15 @@ struct App {
             using namespace std::chrono_literals;
             Sampler sampler;
             const auto want = [&] {
+                sampler.set_hist_step(std::chrono::milliseconds(g_refresh.load(std::memory_order_relaxed)));
+                const bool seen = !g_unseen.load(std::memory_order_relaxed);
+                sampler.set_gpu_use(seen ? Sampler::GpuUse::Watch : Sampler::GpuUse::Glance);
                 const Page p = static_cast<Page>(g_page.load(std::memory_order_relaxed));
                 sampler.set_want_histories(p == Page::Processes);
-                sampler.set_want_gpu_procs(p == Page::Graphics);
+                sampler.set_want_gpu_procs(seen && p == Page::Graphics);
                 sampler.set_want_gpu_detail(p == Page::Graphics || p == Page::Sensors);   // fan and power limit
                 sampler.set_want_accounts(p == Page::Users);
-                sampler.set_want_disk_usage(p == Page::Users);   // walks every home folder
+                sampler.set_want_disk_usage(seen && p == Page::Users);   // walks every home folder
                 sampler.set_want_battery_health(p == Page::Sensors);
                 // open connections show on the Network page and in a process's window
                 sampler.set_want_connections(p == Page::Network || g_inspected.load(std::memory_order_relaxed) != 0);
@@ -1038,14 +1067,25 @@ struct App {
             if (g_desk.past)
                 if (std::string past = g_desk.past(); !past.empty()) out.send(Past{std::move(past)});
             while (!st.stop_requested()) {
-                // a new page or process is worth an early sample: what it shows may not be collected yet
-                const int page = g_page.load(std::memory_order_relaxed), pid = g_inspected.load(std::memory_order_relaxed), nudge = g_nudge.load(std::memory_order_relaxed);
+                const auto now_on = [] { return std::tuple{g_page.load(std::memory_order_relaxed), g_inspected.load(std::memory_order_relaxed), g_nudge.load(std::memory_order_relaxed), g_unseen.load(std::memory_order_relaxed)}; };
+                const auto every = [] {
+                    const std::chrono::milliseconds chosen(g_refresh.load(std::memory_order_relaxed));
+                    return g_unseen.load(std::memory_order_relaxed) ? std::max(chosen, kUnseen) : chosen;
+                };
+                const auto was = now_on();
                 const auto began = std::chrono::steady_clock::now();
-                while (!st.stop_requested()) {
-                    const auto left = began + std::chrono::milliseconds(g_refresh.load(std::memory_order_relaxed)) - std::chrono::steady_clock::now();   // read each time: a new rate counts at once
-                    if (left <= 0ms) break;
-                    std::this_thread::sleep_for(std::min<std::chrono::nanoseconds>(left, 100ms));
-                    if (std::chrono::steady_clock::now() - began >= 300ms && (g_page.load(std::memory_order_relaxed) != page || g_inspected.load(std::memory_order_relaxed) != pid || g_nudge.load(std::memory_order_relaxed) != nudge)) break;
+                {
+                    std::unique_lock hold(g_sampler_lock);
+                    for (;;) {
+                        // a new page or process is worth an early sample: what it shows may not be
+                        // collected yet. So is coming back into sight; going out of it is not.
+                        const auto is = now_on();
+                        const bool early = is != was && !std::get<3>(is);
+                        const auto period = every();   // read each time: a new rate counts at once
+                        const auto until = began + (early ? std::min(period, 300ms) : period);
+                        if (st.stop_requested() || std::chrono::steady_clock::now() >= until) break;
+                        (void)g_sampler_bell.wait_until(hold, st, until, [&] { return now_on() != is || every() != period; });
+                    }
                 }
                 if (st.stop_requested()) break;
                 want();

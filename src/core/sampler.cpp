@@ -4,10 +4,12 @@
 #include "sampler.hpp"
 #include "core_temps.hpp"
 #include "platform/common/home_scan.hpp"
+#include "platform/common/sys_util.hpp"
 
 #include <algorithm>
 #include <cerrno>
 #include <chrono>
+#include <cmath>
 #include <csignal>
 #include <cstdio>
 #include <cstdlib>
@@ -161,6 +163,31 @@ void Sampler::apply_core_temps(CpuInfo& cpu, const std::vector<Sensor>& sensors)
     resolve_core_temps(cpu, sensors, core_id_siblings_);
 }
 
+bool Sampler::gpu_told() {
+    if (!gpu_inflight_.valid() || gpu_inflight_.wait_for(std::chrono::seconds(0)) != std::future_status::ready) return false;
+    try {
+        gpus_cache_ = gpu_inflight_.get();   // publish; also clears valid()
+    } catch (...) {
+        gpu_inflight_ = {};                   // drop a failed run, keep old cache
+    }
+    return true;
+}
+
+void Sampler::start_gpu(bool with_procs, int hist_times) {
+    gpu_inflight_procs_ = with_procs;
+    std::vector<GpuInfo> seed = gpus_cache_;  // carry per-process table forward
+    gpu_inflight_ = std::async(std::launch::async,
+        [this, with_procs, hist_times, seed = std::move(seed)]() mutable {
+            sys::hist_times = hist_times;
+            sample_gpu(seed, with_procs);
+            return std::move(seed);
+        });
+}
+
+void Sampler::ask_gpu() {
+    if (!gpu_inflight_.valid()) start_gpu(false, 1);
+}
+
 Snapshot Sampler::sample(SortKey sort, bool fast) {
     auto now = std::chrono::steady_clock::now();
     double dt = first_ ? 0.0 : std::chrono::duration<double>(now - last_time_).count();
@@ -181,7 +208,12 @@ Snapshot Sampler::sample(SortKey sort, bool fast) {
     };
     using ms = std::chrono::milliseconds;
 
+    const int step = hist_step_ms_.load(std::memory_order_relaxed);
+    const int times = step > 0 && !first_ ? static_cast<int>(std::clamp(std::lround(dt * 1000 / step), 1L, 1000L)) : 1;
+    sys::hist_times = times;
+
     Snapshot s;
+    s.hist_times = times;
     s.hostname = hostname_;
     s.kernel = kernel_;
     s.system = system_;
@@ -236,33 +268,23 @@ Snapshot Sampler::sample(SortKey sort, bool fast) {
     // touches.
 
     // (a) Harvest a finished GPU run. ready() is a non-blocking poll.
-    if (gpu_inflight_.valid() &&
-        gpu_inflight_.wait_for(std::chrono::seconds(0)) ==
-            std::future_status::ready) {
-        try {
-            gpus_cache_ = gpu_inflight_.get();   // publish; also clears valid()
-        } catch (...) {
-            gpu_inflight_ = {};                   // drop a failed run, keep old cache
-        }
-    }
+    // Who asked for it takes it in himself, or he would wait for it forever.
+    const GpuUse gpu_use = gpu_use_.load(std::memory_order_relaxed);
+    if (gpu_use != GpuUse::OnAsk) (void)gpu_told();
 
     // (b) Launch the next run if due and nothing is already in flight. A slow
     // procs run in progress must not be superseded by a gauges-only run that
     // would drop the per-process table, so we only (re)launch when idle.
-    if (!fast && (!light || gauges_gpu_.load(std::memory_order_relaxed)) && !gpu_inflight_.valid() && due(gpus_at_, ms(1000))) {
+    if (gpu_use != GpuUse::Watch && smi_holder_ && !gpu_inflight_.valid()) smi_holder_.reset();
+    if (!fast && gpu_use != GpuUse::OnAsk && (!light || gauges_gpu_.load(std::memory_order_relaxed)) && !gpu_inflight_.valid() && due(gpus_at_, ms(gpu_use == GpuUse::Glance ? 30'000 : 1000))) {
         // Per-process table only while the GPU pane is open. Opening it
         // forces a procs run now instead of waiting out the 3s cadence.
         const bool want_procs = want_gpu_procs_.load(std::memory_order_relaxed);
         if (want_procs && !gpu_procs_wanted_) gpu_procs_at_ = {};
         gpu_procs_wanted_ = want_procs;
-        const bool with_procs = want_procs && due(gpu_procs_at_, ms(3000));
-        gpu_inflight_procs_ = with_procs;
-        std::vector<GpuInfo> seed = gpus_cache_;  // carry per-process table forward
-        gpu_inflight_ = std::async(std::launch::async,
-            [this, with_procs, seed = std::move(seed)]() mutable {
-                sample_gpu(seed, with_procs);
-                return std::move(seed);
-            });
+        start_gpu(want_procs && due(gpu_procs_at_, ms(3000)),
+                  step > 0 && gpu_ran_at_ != std::chrono::steady_clock::time_point{} ? static_cast<int>(std::clamp(std::lround(std::chrono::duration<double, std::milli>(now - gpu_ran_at_).count() / step), 1L, 1000L)) : 1);
+        gpu_ran_at_ = now;
     }
     phase("gpu");
 
@@ -415,7 +437,7 @@ Snapshot Sampler::sample(SortKey sort, bool fast) {
                                      apu_now_ ? apu_now_->gfx_w : std::nullopt,
                                      apu_now_ ? apu_now_->vcn_busy : std::nullopt);
 
-    if (!light) s.verdict = judge(s, dt);
+    if (!light) s.verdict = judge(s, dt / times);   // it wants the time between places of the rings
     phase("verdict+rest");
 
     first_ = false;

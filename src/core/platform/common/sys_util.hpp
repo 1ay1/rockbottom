@@ -333,13 +333,20 @@ inline std::string sanitize_display(const std::string& in) {
     return out;
 }
 
+// How many places a push fills. The places are a refresh apart, so a sample
+// that speaks for longer than one is kept as often as it stands for: set by
+// Sampler::sample() on the thread that collects.
+inline thread_local int hist_times = 1;
+
 // Push a sample onto a fixed ring buffer, keeping the newest values
 // left-packed (index 0 = oldest kept). `len` grows until it saturates at N.
 template <std::size_t N>
 inline void push_hist(std::array<float, N>& ring, int& len, float v) {
-    if (len < static_cast<int>(N)) { ring[static_cast<std::size_t>(len++)] = v; return; }
-    for (std::size_t i = 1; i < N; ++i) ring[i - 1] = ring[i];
-    ring[N - 1] = v;
+    const std::size_t n = std::clamp<std::size_t>(static_cast<std::size_t>(hist_times), 1, N);
+    const std::size_t had = static_cast<std::size_t>(len), kept = std::min(had, N - n);
+    std::move(ring.begin() + static_cast<std::ptrdiff_t>(had - kept), ring.begin() + static_cast<std::ptrdiff_t>(had), ring.begin());
+    std::fill_n(ring.begin() + static_cast<std::ptrdiff_t>(kept), n, v);
+    len = static_cast<int>(kept + n);
 }
 
 // Push a sample onto TWO parallel rings that share one length counter (e.g.
@@ -350,15 +357,9 @@ inline void push_hist(std::array<float, N>& ring, int& len, float v) {
 template <std::size_t N>
 inline void push_hist2(std::array<float, N>& a, std::array<float, N>& b,
                        int& len, float va, float vb) {
-    if (len < static_cast<int>(N)) {
-        a[static_cast<std::size_t>(len)] = va;
-        b[static_cast<std::size_t>(len)] = vb;
-        ++len;
-        return;
-    }
-    for (std::size_t i = 1; i < N; ++i) { a[i - 1] = a[i]; b[i - 1] = b[i]; }
-    a[N - 1] = va;
-    b[N - 1] = vb;
+    int lb = len;
+    push_hist(a, len, va);
+    push_hist(b, lb, vb);
 }
 
 // uid → login name.

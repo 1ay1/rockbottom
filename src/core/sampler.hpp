@@ -145,6 +145,23 @@ public:
         gauges_gpu_.store(gpu, std::memory_order_relaxed);
     }
 
+    // How closely the GPU is watched.
+    //   Watch    a figure a second, on NVIDIA from an nvidia-smi left running
+    //   Glance   a figure every half minute, nothing left running, and a card that is
+    //            asleep stays so: for a window nobody can see just now
+    //   OnAsk    only when ask_gpu() says; gpu_told() is true once the answer
+    //            is in gpus(). For a tray icon, which shows it in a menu.
+    enum class GpuUse { Watch, Glance, OnAsk };
+    void set_gpu_use(GpuUse u) { gpu_use_.store(u, std::memory_order_relaxed); }
+    void ask_gpu();
+    bool gpu_told();
+    const std::vector<GpuInfo>& gpus() const { return gpus_cache_; }
+
+    // How far apart the places of the history rings are, in time. A sample that
+    // took longer then fills as many as it speaks for, so that a chart's time
+    // stays right through a stretch of slower ones. 0: one sample, one place.
+    void set_hist_step(std::chrono::milliseconds t) { hist_step_ms_.store(static_cast<int>(t.count()), std::memory_order_relaxed); }
+
     // How often temperatures are read, 2 s unless told otherwise. On a Mac it
     // is ~25 ms of round trips to the SMC, ten times all the rest.
     void set_sensor_period(std::chrono::milliseconds t) { sensor_ms_.store(static_cast<int>(t.count()), std::memory_order_relaxed); }
@@ -223,6 +240,7 @@ private:
     void    sample_ssd_health(std::vector<SsdHealth>&);        // NVMe SMART (root)
     void    sample_net(std::vector<NetIface>&, double dt);
     void    sample_gpu(std::vector<GpuInfo>&, bool with_procs);
+    void    start_gpu(bool with_procs, int hist_times);   // on a thread; gpu_told() takes it in
     void    sample_sensors(std::vector<Sensor>&);
     void    list_sensors();                        // which there are (Linux)
     void    add_core_temps(std::vector<Sensor>&);  // the per-core ones from other tables, and the order (Linux)
@@ -465,6 +483,8 @@ private:
     std::atomic<bool>                     want_conns_{true};      // every connection, not the listeners alone
     bool                                  conns_wanted_ = false;  // last value seen, sampler thread only
     std::atomic<bool>                     gauges_only_{false}, gauges_gpu_{false};
+    std::atomic<GpuUse>                   gpu_use_{GpuUse::Watch};
+    std::atomic<int>                      hist_step_ms_{0};
     std::atomic<int>                      sensor_ms_{2000};
     std::chrono::steady_clock::time_point disk_io_time_{};        // when disk I/O was last read
     std::atomic<bool>                     want_accounts_{true};   // accounts + sessions read by someone
@@ -484,7 +504,7 @@ private:
     // first run.
     std::chrono::steady_clock::time_point disks_at_{}, sensors_at_{},
                                           battery_at_{}, psi_at_{}, ports_at_{},
-                                          wireless_at_{}, gpus_at_{}, gpu_procs_at_{},
+                                          wireless_at_{}, gpus_at_{}, gpu_ran_at_{}, gpu_procs_at_{},
                                           ssd_at_{}, accounts_at_{};
     std::vector<DiskInfo>                 disks_cache_;
     std::vector<Sensor>                   sensors_cache_;

@@ -42,8 +42,11 @@ bool cpu_clock(int pid, std::uint64_t& ns) {
 // its memory being taken back. Sooner while the kernel IS taking memory back
 // (`taking`), for then what an idle process holds is what shrinks. And not
 // all of them in the same tick.
-std::chrono::milliseconds idle_reread(int pid, bool taking) {
-    return std::chrono::milliseconds(taking ? 2000 + (pid & 7) * 250 : 8000 + (pid & 7) * 500);
+//
+// Sampled slowly (`dt`: the tray, a window nobody can see) it is as many
+// samples, not seconds, or every one of them would read everything.
+std::chrono::milliseconds idle_reread(int pid, bool taking, double dt) {
+    return std::chrono::milliseconds(taking ? 2000 + (pid & 7) * 250 : 8000 + (pid & 7) * 500) * (dt < 5 ? 1 : static_cast<int>(std::min(dt, 10.0)));
 }
 
 // Under this share of a core a process counts as quiet: a timer going off, a
@@ -186,15 +189,7 @@ void Sampler::sample_procs(Snapshot& snap, SortKey sort, double dt) {
         if (auto it = pid_ports_.find(pid); it != pid_ports_.end()) p.ports = it->second;
     };
     const auto note_cpu = [](ProcPrev& np, double cpu_pct) {
-        auto& ring = np.cpu_hist;
-        int& rl = np.cpu_hist_len;
-        const float sample = static_cast<float>(std::clamp(cpu_pct / 100.0, 0.0, 1.0));
-        if (rl < static_cast<int>(ring.size())) {
-            ring[static_cast<std::size_t>(rl++)] = sample;
-        } else {
-            std::move(ring.begin() + 1, ring.end(), ring.begin());
-            ring.back() = sample;
-        }
+        push_hist(np.cpu_hist, np.cpu_hist_len, static_cast<float>(std::clamp(cpu_pct / 100.0, 0.0, 1.0)));
     };
 
     for (const int pid : pid_order_) {
@@ -214,7 +209,7 @@ void Sampler::sample_procs(Snapshot& snap, SortKey sort, double dt) {
         // process has a clock that starts over, and is read.)
         const std::uint64_t ran_ns = clocked && was && was->has_ns && ns >= was->cpu_ns ? ns - was->cpu_ns : ~0ull;
         if (ran_ns < quiet_ns && was->row_ok && !was->reread && !want_detail && !read_all && !first_ &&
-            was->unread_ns + ran_ns < kUnreadNs && now - was->read_at < idle_reread(pid, taking || was->unread_ns + ran_ns != 0)) {
+            was->unread_ns + ran_ns < kUnreadNs && now - was->read_at < idle_reread(pid, taking || was->unread_ns + ran_ns != 0, dt)) {
             ProcPrev& np = *was;
             np.seen = procs_tick_;
             np.cpu_ns = ns;

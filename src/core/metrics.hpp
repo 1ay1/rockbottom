@@ -451,6 +451,7 @@ struct Snapshot {
     std::string           hostname, kernel;
     std::string           system;                    // what people call it ("macOS 26.1"), empty where only the kernel is known
     std::uint64_t         uptime_sec = 0;
+    int                   hist_times = 1;            // places of the history rings this sample filled (Sampler::set_hist_step)
     int                   proc_count = 0, thread_count = 0, running = 0;
     int                   zombies = 0, dstate = 0;   // Z and D state counts
     CpuInfo               cpu;
