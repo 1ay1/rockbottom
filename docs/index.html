@@ -1,327 +1,109 @@
 <!doctype html>
-<html lang="en" dir="ltr">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>rockbottom (rb) — a terminal system monitor that tells you what's wrong | htop, btop alternative</title>
-<meta name="description" content="rockbottom (rb) is a free, open source terminal system monitor for Linux, macOS and Windows. It reads the numbers for you and says what's wrong in one sentence. CPU, memory, GPU, disk, network, ports and users. One static binary.">
-<meta name="keywords" content="rockbottom, rb, system monitor, terminal system monitor, TUI, htop alternative, btop alternative, top alternative, nvtop alternative, Task Manager alternative, Linux, macOS, Windows, process monitor, GPU monitor, PSI, system tray">
-<meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1">
-<meta name="author" content="Ayush Bhat">
-<meta name="application-name" content="rockbottom">
-<meta name="format-detection" content="telephone=no">
+<title>rockbottom — a system monitor that reads the numbers for you</title>
+<meta name="description" content="rockbottom (rb) is a free system monitor for Linux, macOS and Windows that tells you in one sentence whether your computer is fine and which process is to blame if it isn&#x27;t.">
+<meta name="robots" content="index, follow, max-image-preview:large">
 <link rel="canonical" href="https://1ay1.github.io/rockbottom/">
 <meta name="color-scheme" content="dark light">
-<meta name="theme-color" content="#100f0f" media="(prefers-color-scheme: dark)">
-<meta name="theme-color" content="#fffcf0" media="(prefers-color-scheme: light)">
-
-<link rel="icon" href="icon.svg" type="image/svg+xml">
-<link rel="sitemap" type="application/xml" href="sitemap.xml">
-<link rel="preload" as="image" type="image/webp" href="img/rockbottom.webp">
-
+<link rel="icon" href="/rockbottom/icon.svg" type="image/svg+xml">
+<link rel="preload" href="/rockbottom/fonts/mono-400.woff2" as="font" type="font/woff2" crossorigin>
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="rockbottom">
-<meta property="og:title" content="rockbottom — the system monitor that reads your machine for you">
-<meta property="og:description" content="A terminal system monitor for Linux, macOS and Windows that tells you what's wrong in one plain sentence. A calmer htop, btop and nvtop alternative.">
+<meta property="og:title" content="rockbottom — a system monitor that reads the numbers for you">
+<meta property="og:description" content="rockbottom (rb) is a free system monitor for Linux, macOS and Windows that tells you in one sentence whether your computer is fine and which process is to blame if it isn&#x27;t.">
 <meta property="og:url" content="https://1ay1.github.io/rockbottom/">
-<meta property="og:image" content="https://1ay1.github.io/rockbottom/img/rockbottom.png">
-<meta property="og:image:alt" content="rockbottom running in a terminal">
+<meta property="og:image" content="https://1ay1.github.io/rockbottom/img/share.png">
+<meta property="og:image:alt" content="rockbottom: the verdict on top, dials, the last hour, apps and processes below">
 <meta name="twitter:card" content="summary_large_image">
-<meta name="twitter:title" content="rockbottom — the system monitor that reads your machine for you">
-<meta name="twitter:description" content="A terminal system monitor for Linux, macOS and Windows that tells you what's wrong in one plain sentence.">
-<meta name="twitter:image" content="https://1ay1.github.io/rockbottom/img/rockbottom.png">
-
-<script type="application/ld+json">
-{
-  "@context": "https://schema.org",
-  "@graph": [
-    {
-      "@type": "SoftwareApplication",
-      "name": "rockbottom",
-      "alternateName": "rb",
-      "applicationCategory": "UtilitiesApplication",
-      "operatingSystem": "Linux, macOS, Windows",
-      "url": "https://1ay1.github.io/rockbottom/",
-      "downloadUrl": "https://github.com/1ay1/rockbottom/releases/latest",
-      "codeRepository": "https://github.com/1ay1/rockbottom",
-      "license": "https://opensource.org/licenses/MIT",
-      "image": "https://1ay1.github.io/rockbottom/img/rockbottom.png",
-      "description": "A terminal system monitor that reads the numbers for you and says what's wrong in one sentence.",
-      "author": { "@type": "Person", "name": "Ayush Bhat" },
-      "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" }
-    },
-    {
-      "@type": "FAQPage",
-      "mainEntity": [
-        {
-          "@type": "Question",
-          "name": "How is rockbottom different from htop or btop?",
-          "acceptedAnswer": { "@type": "Answer", "text": "htop and btop show you the numbers. rockbottom reads them and tells you what's going on in one sentence: calm, busy, stressed or critical, and which process is to blame." }
-        },
-        {
-          "@type": "Question",
-          "name": "Which platforms does rockbottom run on?",
-          "acceptedAnswer": { "@type": "Answer", "text": "Linux (x86_64 and arm64), macOS and Windows 10 or newer. Prebuilt binaries are for Linux, Apple Silicon Macs and Windows x64; an Intel Mac builds from source. On Windows rb also puts a live icon in the notification area." }
-        },
-        {
-          "@type": "Question",
-          "name": "Does it need any libraries installed?",
-          "acceptedAnswer": { "@type": "Answer", "text": "No. The Linux release is one binary with the window, the terminal version and the tray icon in it, and needs only glibc 2.28 or newer. Where there is none (Alpine, NixOS, older servers) the installer takes a fully static one without the window. The Windows rb.exe uses only Windows' own DLLs; no VC++ redistributable is needed." }
-        },
-        {
-          "@type": "Question",
-          "name": "Can it replace nvtop?",
-          "acceptedAnswer": { "@type": "Answer", "text": "For most people, yes. Press 4 for the GPU pane: load over time, VRAM, temperature, power, clocks, fan, encode and decode load, and the processes using VRAM. It works with NVIDIA, AMD and Intel, and with Mali and Adreno GPUs on phones and single-board computers." }
-        },
-        {
-          "@type": "Question",
-          "name": "A panel is empty. Why?",
-          "acceptedAnswer": { "@type": "Answer", "text": "Each collector leaves its field blank when the data isn't there, for example a masked /sys or an ioctl that needs root. Run rb --doctor to see every collector's status and why, and paste it into the bug report." }
-        },
-        {
-          "@type": "Question",
-          "name": "Is rockbottom free?",
-          "acceptedAnswer": { "@type": "Answer", "text": "Yes. It is free and open source software under the MIT license." }
-        }
-      ]
-    }
-  ]
-}
-</script>
-<style>
-  /* one monospace face, flat colours, one left edge. Flexoki, light and dark
-     follow the system. Nothing is centred: everything hangs off --gut. */
-  :root {
-    color-scheme: light dark;
-    --bg: #fffcf0; --soft: #f2f0e5; --rule: #dad8ce; --hair: #e6e4d9;
-    --fg: #100f0f; --dim: #403e3c; --mut: #6f6e69;
-    --acc: #af3029; --link-line: color-mix(in srgb, #af3029 60%, transparent);
-    --g: #536907; --y: #8e6b01; --o: #bc5215; --r: #af3029;
-    --mono: ui-monospace, "JetBrains Mono", "SF Mono", Menlo, Consolas, "DejaVu Sans Mono", monospace;
-    --gut: 24px; --measure: 76ch;
-  }
-  @media (prefers-color-scheme: dark) {
-    :root {
-      --bg: #100f0f; --soft: #1c1b1a; --rule: #343331; --hair: #282726;
-      --fg: #cecdc3; --dim: #b7b5ac; --mut: #878580;
-      --acc: #d14d41; --link-line: color-mix(in srgb, #d14d41 60%, transparent);
-      --g: #879a39; --y: #d0a215; --o: #da702c; --r: #d14d41;
-    }
-  }
-  @media (min-width: 721px) { :root { --gut: 40px; } }
-  * { box-sizing: border-box; }
-  body { margin: 0; background: var(--bg); color: var(--fg); font: 14px/1.7 var(--mono); -webkit-font-smoothing: antialiased; }
-  ::selection { background: var(--fg); color: var(--bg); }
-  a { color: var(--fg); text-decoration: underline; text-decoration-color: var(--link-line); text-underline-offset: 3px; }
-  a:hover { color: var(--acc); text-decoration-color: var(--acc); }
-  h1, h2, h3 { font-size: inherit; line-height: 1.4; margin: 0; }
-  p, ul, ol, dl, table, pre { margin: 0 0 1.7em; }
-  code, kbd, pre { font: inherit; }
-  code { background: var(--soft); padding: .1em .45ch; }
-  kbd { border: 1px solid var(--rule); border-bottom-width: 2px; padding: 0 .45ch; white-space: nowrap; }
-
-  .top { display: flex; align-items: center; gap: 16px; height: 52px; padding: 0 24px 0 var(--gut); border-bottom: 1px solid var(--hair); }
-  .brand { display: flex; align-items: center; gap: 8px; font-weight: 700; color: var(--fg); text-decoration: none; }
-  .brand i { font-style: normal; color: var(--acc); }
-  .brand span { color: var(--mut); font-weight: 400; font-size: 12px; }
-  .top nav { display: flex; gap: 16px; margin-left: auto; font-size: 12px; }
-  .top nav a { color: var(--mut); text-decoration: none; }
-  .top nav a:hover { color: var(--fg); text-decoration: underline; }
-
-  main { max-width: calc(var(--measure) + var(--gut) + 24px); padding: 48px 24px 64px var(--gut); }
-  .lead h1 { font-size: 20px; margin-bottom: 8px; }
-  .lead p { color: var(--dim); max-width: 64ch; }
-  .shot { display: block; width: 100%; max-width: 820px; height: auto; margin: 0 0 8px; border: 1px solid var(--rule); background: #100f0f; }
-  .caption { color: var(--mut); font-size: 12px; }
-  .install pre { margin-bottom: 8px; width: max-content; max-width: calc(100vw - var(--gut) - 24px); }
-  .install .note { color: var(--mut); font-size: 12px; }
-
-  section { margin-top: 56px; }
-  h2 { margin-bottom: 12px; position: relative; }
-  h2::before { content: "## "; color: var(--rule); font-weight: 400; position: absolute; right: 100%; white-space: pre; }
-  h3 { margin: 24px 0 4px; }
-  section p, dd { color: var(--dim); }
-  pre { background: var(--soft); padding: 12px 16px; overflow-x: auto; line-height: 1.5; }
-  pre .cmd::before { content: "$ "; color: var(--acc); }
-  .verdict { background: var(--soft); border-left: 2px solid var(--o); padding: 10px 16px; white-space: pre-wrap; }
-  .verdict .who { color: var(--mut); }
-
-  /* label column + text, like the agentty home page facts */
-  dl.facts { display: grid; grid-template-columns: 12ch minmax(0, 1fr); gap: 8px 24px; }
-  dl.facts dt { color: var(--mut); }
-  dl.facts dd { margin: 0; }
-  dl.facts dd b { color: var(--fg); font-weight: 600; }
-  .g, dl.facts dt.g { color: var(--g); } .y, dl.facts dt.y { color: var(--y); } .o, dl.facts dt.o { color: var(--o); } .r, dl.facts dt.r { color: var(--r); }
-
-  table { border-collapse: collapse; width: 100%; border-top: 1px solid var(--rule); border-bottom: 1px solid var(--rule); font-variant-numeric: tabular-nums; }
-  th, td { text-align: left; padding: 6px 20px 6px 0; border-bottom: 1px solid var(--hair); vertical-align: top; }
-  th { color: var(--mut); font-weight: 400; border-bottom-color: var(--rule); }
-  td.n, th.n { text-align: right; white-space: nowrap; }
-  :is(th, td):last-child { padding-right: 0; }
-  tr.us td { color: var(--fg); font-weight: 600; }
-  td { color: var(--dim); }
-
-  dl.faq dt { color: var(--fg); margin-top: 20px; }
-  dl.faq dd { margin: 4px 0 0; }
-
-  footer { padding: 16px 24px 32px var(--gut); border-top: 1px solid var(--hair); color: var(--mut); font-size: 12px; }
-  footer a { color: var(--mut); }
-
-  @media (max-width: 720px) {
-    h2::before { display: none; }
-    dl.facts { grid-template-columns: minmax(0, 1fr); gap: 2px; }
-    dl.facts dd { margin-bottom: 12px; }
-    .top nav .opt { display: none; }
-    .install pre { white-space: pre-wrap; overflow-wrap: anywhere; }
-  }
-</style>
+<script>(function(d){try{var t=localStorage.getItem("rb-theme"),c=localStorage.getItem("rb-css");if(t)d.dataset.theme=t;if(c)d.style.cssText=c}catch(e){}d.classList.add("js")})(document.documentElement)</script>
+<link rel="stylesheet" href="/rockbottom/style.css">
+<script src="/rockbottom/app.js" defer></script>
+<script type="application/ld+json">{"@context": "https://schema.org", "@graph": [{"@type": "SoftwareApplication", "name": "rockbottom", "alternateName": "rb", "applicationCategory": "UtilitiesApplication", "operatingSystem": "Linux, macOS, Windows", "softwareVersion": "0.8.0", "url": "https://1ay1.github.io/rockbottom/", "downloadUrl": "https://github.com/1ay1/rockbottom/releases/latest", "license": "https://opensource.org/licenses/MIT", "image": "https://1ay1.github.io/rockbottom/img/share.png", "author": {"@type": "Person", "name": "Ayush Bhat"}, "offers": {"@type": "Offer", "price": "0", "priceCurrency": "USD"}}, {"@type": "FAQPage", "mainEntity": [{"@type": "Question", "name": "How is it different from htop or btop?", "acceptedAnswer": {"@type": "Answer", "text": "They show you the numbers. rb reads them and tells you what is going on in one sentence, and which process is behind it. It also shows the GPU, open ports, drive health and who is using a shared machine, and has a window as well as a terminal version."}}, {"@type": "Question", "name": "Can it replace nvtop?", "acceptedAnswer": {"@type": "Answer", "text": "For most people, yes. The GPU pane has load over time, video memory, temperature, power, clocks, fan, encode and decode, and the processes using the card, for NVIDIA, AMD and Intel."}}, {"@type": "Question", "name": "Can it replace Task Manager or Activity Monitor?", "acceptedAnswer": {"@type": "Answer", "text": "That is the idea. You can end, pause and reprioritise processes, see what uses the disk and network, and look back over the last hour."}}, {"@type": "Question", "name": "Does it send anything anywhere?", "acceptedAnswer": {"@type": "Answer", "text": "No. There is no telemetry, no account and no check for updates. The last hour is kept in memory only."}}, {"@type": "Question", "name": "Does it run on a server?", "acceptedAnswer": {"@type": "Answer", "text": "Yes. Over ssh rb is the terminal version, and the users pane is made for shared machines."}}, {"@type": "Question", "name": "Do I need to be root?", "acceptedAnswer": {"@type": "Answer", "text": "No. A few things about other people's processes and the health of drives need it; the rest doesn't."}}, {"@type": "Question", "name": "Is it safe to press the wrong key?", "acceptedAnswer": {"@type": "Answer", "text": "Ending a process always asks first. In a user's pane rb refuses to end everything of root's, and it never ends itself."}}, {"@type": "Question", "name": "Why does CPU go over 100%?", "acceptedAnswer": {"@type": "Answer", "text": "100% is one core. A program busy on three cores shows 300%."}}, {"@type": "Question", "name": "Does it need any libraries?", "acceptedAnswer": {"@type": "Answer", "text": "No. It is one file."}}, {"@type": "Question", "name": "Is it free?", "acceptedAnswer": {"@type": "Answer", "text": "Yes, and open source, under the MIT licence."}}]}]}</script>
 </head>
 <body>
-
-<header class="top">
-  <a class="brand" href="./"><i>▌</i>rockbottom <span>rb</span></a>
-  <nav aria-label="Contents">
-    <a href="#install">install</a>
-    <a href="#panes" class="opt">panes</a>
-    <a href="#windows" class="opt">windows</a>
-    <a href="#keys" class="opt">keys</a>
-    <a href="#faq">faq</a>
-    <a href="https://github.com/1ay1/rockbottom">github</a>
-  </nav>
+<a class="skip" href="#main">skip to the text</a>
+<header class="nav">
+  <a class="brand" href="/rockbottom/"><i>▌</i>rockbottom</a>
+  <a class="ver" href="https://github.com/1ay1/rockbottom/releases/latest">v0.8.0</a>
+  <nav aria-label="Site"><a href="/rockbottom/docs/">docs</a><a href="/rockbottom/install/">install</a><a href="/rockbottom/keys/">keys</a><a href="/rockbottom/cost/">what it costs</a></nav>
+  <div class="right"><button type="button" class="js-only" data-open="search">search <kbd>/</kbd></button><a href="https://github.com/1ay1/rockbottom">github</a><button type="button" class="js-only" data-open="themes">theme <span class="swatch" aria-hidden="true"><b></b><b></b><b></b><b></b></span></button></div>
 </header>
+<main id="main" class="home">
+<h1>A system monitor that reads the numbers for you.</h1>
+<p class="sub">One sentence says whether your computer is fine and, if it isn't, which process is to blame.<br>In a window or in the terminal, on Linux, macOS and Windows.</p>
 
-<main>
+<fieldset class="tabs" aria-label="What it looks like">
+<input type="radio" name="face" id="face-window" checked><label for="face-window">window</label>
+<input type="radio" name="face" id="face-terminal"><label for="face-terminal">terminal</label>
+<input type="radio" name="face" id="face-tree"><label for="face-tree">process tree</label>
+<div class="tab"><figure><a class="only-dark" href="/rockbottom/img/window-overview-dark.webp"><img src="/rockbottom/img/window-overview-dark.webp" width="1280" height="800" loading="lazy" decoding="async" alt="rockbottom&#x27;s window: a verdict on top, dials for CPU, memory, disk and GPU, the last hour, apps as tiles and the busiest processes"></a><a class="only-light" href="/rockbottom/img/window-overview-light.webp"><img src="/rockbottom/img/window-overview-light.webp" width="1280" height="800" loading="lazy" decoding="async" alt="rockbottom&#x27;s window: a verdict on top, dials for CPU, memory, disk and GPU, the last hour, apps as tiles and the busiest processes"></a><figcaption>the real program on a staged machine: the apps and the last hour are made up, the readings aren't</figcaption></figure></div>
+<div class="tab"><figure><a class="only-dark" href="/rockbottom/img/term-main-dark.webp"><img src="/rockbottom/img/term-main-dark.webp" width="1112" height="712" loading="lazy" decoding="async" alt="rockbottom in a terminal: the verdict, CPU, memory, network and disk panels, and the process list"></a><a class="only-light" href="/rockbottom/img/term-main-light.webp"><img src="/rockbottom/img/term-main-light.webp" width="1112" height="712" loading="lazy" decoding="async" alt="rockbottom in a terminal: the verdict, CPU, memory, network and disk panels, and the process list"></a><figcaption>the same thing over ssh</figcaption></figure></div>
+<div class="tab"><figure><a class="only-dark" href="/rockbottom/img/window-tree-dark.webp"><img src="/rockbottom/img/window-tree-dark.webp" width="1280" height="800" loading="lazy" decoding="async" alt="The process tree: bright lines lead from cargo to the rustc processes using the CPU"></a><a class="only-light" href="/rockbottom/img/window-tree-light.webp"><img src="/rockbottom/img/window-tree-light.webp" width="1280" height="800" loading="lazy" decoding="async" alt="The process tree: bright lines lead from cargo to the rustc processes using the CPU"></a><figcaption>who started what: the brightest line leads to whatever is busy</figcaption></figure></div>
+</fieldset>
 
-<div class="lead">
-  <h1>A terminal system monitor that reads the numbers for you.</h1>
-  <p>htop and btop show you the numbers. rb reads them and says what's wrong in one sentence, then names the process to blame. Linux, macOS and Windows, one binary, MIT.</p>
+<div class="labelled" id="install">
+<div class="label">install</div>
+<fieldset class="tabs" aria-label="Your system">
+<input type="radio" name="os" id="os-unix" checked><label for="os-unix">Linux, macOS</label>
+<input type="radio" name="os" id="os-windows" data-os="windows"><label for="os-windows">Windows</label>
+<div class="tab"><div class="code"><pre><code><span class="cmd">curl -fsSL https://raw.githubusercontent.com/1ay1/rockbottom/master/install.sh | sh</span></code></pre></div></div>
+<div class="tab"><div class="code" data-lang="powershell"><pre><code><span class="cmd">irm https://github.com/1ay1/rockbottom/releases/latest/download/install.ps1 | iex</span></code></pre></div></div>
+</fieldset>
+<div></div>
+<p class="note">then <b>rb</b> · one file, no dependencies, no admin rights · same line updates it · <a href="/rockbottom/install/">details</a><!--next--><br>v0.8.0 is the terminal version, plus the tray icon on Windows. The window comes next; <a href="/rockbottom/build/">build it</a> to have it now<!--/next--></p>
 </div>
 
-<img class="shot" src="img/rockbottom.webp" width="800" height="535" loading="eager" fetchpriority="high" decoding="async"
-     alt="rockbottom running in a terminal: the verdict says memory pressure, actively swapping; CPU, memory, network, disk and the process list below">
-<p class="caption">the verdict at the top; CPU, memory, network, disk and processes below</p>
+<h2 id="verdict">It tells you</h2>
+<ul class="said">
+<li><b class="calm">● calm</b><div>All calm — nothing is straining this machine</div></li>
+<li><b class="busy">◆ busy</b><div>Single-threaded bottleneck — one core pinned<span>rustc (pid 42) is maxing one core while the machine averages 41%</span></div></li>
+<li><b class="stressed">▲ stressed</b><div>Memory pressure — actively swapping<span>paging 384K/s; available RAM down to 12G</span></div></li>
+<li><b class="critical">× critical</b><div>The machine is thrashing — RAM is overcommitted<span>paging 108M/s to swap; rust-analyzer (pid 33) holds 902M</span></div></li>
+</ul>
+<p>It also notices leaks, throttling, tired SSDs, slow disks and dropped packets. <a href="/rockbottom/verdict/">Everything it looks for</a>.</p>
 
-<div class="install" id="install">
-<pre><code><span class="cmd">curl -fsSL https://raw.githubusercontent.com/1ay1/rockbottom/master/install.sh | sh</span>
-<span class="cmd">rb</span></code></pre>
-  <p class="note">Linux x86_64 and arm64, macOS on Apple Silicon · checks the SHA-256 · installs to ~/.local/bin · <a href="#build">build from source</a> on an Intel Mac</p>
-<pre><code><span class="cmd">irm https://github.com/1ay1/rockbottom/releases/latest/download/install.ps1 | iex</span>
-<span class="cmd">rb</span></code></pre>
-  <p class="note">Windows 10 or newer, in PowerShell · checks the SHA-256 · installs to %LOCALAPPDATA%\Programs\rockbottom · no admin rights · <a href="#windows">tray icon</a></p>
-</div>
+<h2 id="panes">You ask</h2>
+<dl class="asks">
+<dt>Why is it slow?</dt><dd>read <a href="/rockbottom/verdict/">the top line</a></dd>
+<dt>What is on port 8080?</dt><dd><kbd>/</kbd> then <a href="/rockbottom/processes/#filter">port:8080</a></dd>
+<dt>What was that spike ten minutes ago?</dt><dd>point at it in <a href="/rockbottom/window/#what-happened-ten-minutes-ago">the last hour</a></dd>
+<dt>Who started all these?</dt><dd><kbd>t</kbd> for <a href="/rockbottom/processes/#the-tree">the tree</a></dd>
+<dt>How do I stop it?</dt><dd><kbd>x</kbd> asks it to finish, <kbd>K</kbd> doesn't; <a href="/rockbottom/processes/#end">rb asks you first</a></dd>
+<dt>Is the GPU doing anything?</dt><dd><kbd>4</kbd> in <a href="/rockbottom/terminal/#4-gpu">the terminal</a>, Graphics in the window</dd>
+<dt>Who is using this server?</dt><dd><kbd>7</kbd>, <a href="/rockbottom/terminal/#7-users">CPU, memory and disk for each person</a></dd>
+<dt>What is draining my battery?</dt><dd>the <a href="/rockbottom/tray/#macos">menu bar</a> on a Mac names the apps</dd>
+</dl>
 
-<section id="verdict">
-  <h2>One sentence instead of a wall of numbers</h2>
-  <p>At the top of the screen sits the verdict, colour coded so you can tell at a glance whether you need to care.</p>
-<p class="verdict"><span class="o">▲ stressed · Memory pressure — actively swapping</span>   <span class="who">paging 620K/s; available RAM down to 21G</span></p>
-  <dl class="facts">
-    <dt class="g">calm</dt><dd>nothing to do</dd>
-    <dt class="y">busy</dt><dd>something is working, and that's allowed</dd>
-    <dt class="o">stressed</dt><dd>look at the process it named</dd>
-    <dt class="r">critical</dt><dd>time to close some things</dd>
-  </dl>
-  <p>Under it, Linux PSI pressure chips show how long tasks sat waiting on CPU, memory or I/O. That's the kernel telling you where the bottleneck is, and most monitors don't show it at all.</p>
-</section>
+<h2 id="cost">Cheap to leave running</h2>
+<p class="bars-title">CPU, of one core · lower is better</p>
+<dl class="bars">
+<dt class="us">rb</dt><dd class="us" style="--w:14.8%">0.9%</dd>
+<dt>top</dt><dd style="--w:18%">1.1%</dd>
+<dt>btop</dt><dd style="--w:24.6%">1.5%</dd>
+<dt>htop</dt><dd style="--w:100%">6.1%</dd>
+</dl>
+<p class="bars-title">memory · lower is better</p>
+<dl class="bars">
+<dt>top</dt><dd style="--w:17.6%">6 MB</dd>
+<dt class="us">rb</dt><dd class="us" style="--w:26.5%">9 MB</dd>
+<dt>htop</dt><dd style="--w:26.5%">9 MB</dd>
+<dt>btop</dt><dd style="--w:100%">34 MB</dd>
+</dl>
+<p class="note">together on one Linux machine, 540 processes, once a second<!--next--> · current source, not v0.8.0<!--/next--> · <a href="/rockbottom/cost/">how it was measured</a></p>
 
-<section id="panes">
-  <h2>Press a number, get the whole story</h2>
-  <p>Every panel opens into a full-screen pane with a plain-language reading at the bottom. Press the number or click the panel.</p>
-  <dl class="facts">
-    <dt><kbd>1</kbd> cpu</dt><dd>load over time, load averages read against your core count, temperature, every core with its clock, and thermal throttling called out</dd>
-    <dt><kbd>2</kbd> memory</dt><dd>usage trend, used / cache / buffers / available, swap with a thrash detector, memory pressure and the hungriest processes</dd>
-    <dt><kbd>3</kbd> network</dt><dd>every interface with live graphs, lifetime totals, a burst detector and link state; for wifi the network name, band, link speed and signal</dd>
-    <dt><kbd>4</kbd> gpu</dt><dd>load, VRAM, temperature, power, clocks, fan, encode/decode and the processes using VRAM; NVIDIA, AMD and Intel, Mali and Adreno</dd>
-    <dt><kbd>5</kbd> disk</dt><dd>read/write rates, I/O pressure, every filesystem with free space and type, and the processes using the disk right now</dd>
-    <dt><kbd>6</kbd> process</dt><dd>full command line, its rank against every other process, disk I/O, threads, run state in plain words, owner and listening ports</dd>
-    <dt><kbd>7</kbd> users</dt><dd>who is using the machine on a shared box: CPU, RAM, processes, I/O and disk per user, and one key to end a user's processes</dd>
-    <dt><kbd>T</kbd> themes</dt><dd>616 themes, picked beside the live screen; type to search, Enter to keep</dd>
-  </dl>
-  <p>The main screen also has a process list you can filter, sort, pin and kill from, per-process disk I/O, which program owns which port, and battery.</p>
-</section>
+<h2 id="windows">At home where you are</h2>
+<ul class="said">
+<li><a href="/rockbottom/linux/">Linux</a><div>Wayland and Vulkan, or neither; a tray icon; pressure, throttling and clocks from the kernel</div></li>
+<li><a href="/rockbottom/macos/">macOS</a><div>a menu-bar item, a live Dock icon, P and E cores told apart</div></li>
+<li><a href="/rockbottom/windows/">Windows</a><div>a live icon in the notification area, and Task Manager's own words: End task, page file, handles</div></li>
+</ul>
 
-<section id="windows">
-  <h2>At home on Windows</h2>
-  <p>On Windows the panes speak Windows: page file, handles, priority classes, SYSTEM, RID, hard faults, suspended. Process actions use Task Manager's words: close, End task, suspend, resume. Critical system processes are never ended.</p>
-  <dl class="facts">
-    <dt>tray</dt><dd>running <code>rb</code> also starts a live icon in the notification area, coloured by the verdict: a CPU chart with a memory gauge, CPU % as a number, or CPU, memory and GPU meters</dd>
-    <dt>hover</dt><dd>health, CPU, RAM, GPU, network and the busiest process</dd>
-    <dt>click</dt><dd>opens rb in Windows Terminal, or brings the open one forward</dd>
-    <dt>right-click</dt><dd>live readings, the busiest processes and memory hogs, each with End task, Open file location and Copy command line; Start with Windows</dd>
-    <dt>quiet</dt><dd>no notifications, ever; about 0.5% of one core</dd>
-  </dl>
-  <p><code>rb --no-tray</code> skips the icon; <code>rb --tray</code> starts only the icon.</p>
-</section>
-
-<section id="cost">
-  <h2>Cheap to leave running</h2>
-  <p>A monitor that takes a large share of a core becomes part of the problem. These numbers are measured, not guessed.</p>
-  <table>
-    <thead><tr><th>1 s refresh, idle desktop</th><th class="n">CPU (one core)</th><th class="n">memory</th></tr></thead>
-    <tbody>
-      <tr class="us"><td>rb (reading the GPU)</td><td class="n">~3.9%</td><td class="n">9 MB</td></tr>
-      <tr><td>btop</td><td class="n">~1.6%</td><td class="n">38 MB</td></tr>
-      <tr><td>htop (no GPU)</td><td class="n">~0.7%</td><td class="n">6 MB</td></tr>
-    </tbody>
-  </table>
-  <p>btop uses less CPU, and htop less still. rb uses about a quarter of btop's memory and reads your GPU the whole time. Measured on an i5-12400F with an RTX 4060 at 120×30. On an M1 the first frame shows up in about 7 ms.</p>
-</section>
-
-<section id="build">
-  <h2>Build from source</h2>
-  <p>A C++26 compiler (GCC 16+ or Clang 22+, or MSVC from Visual Studio 2022+ on Windows) and CMake 3.28+. On macOS, Homebrew GCC: <code>brew install gcc cmake</code>. On Windows, run the same commands from a Developer PowerShell with <code>-G Ninja -DCMAKE_CXX_COMPILER=cl</code>.</p>
-<pre><code><span class="cmd">git clone --recurse-submodules https://github.com/1ay1/rockbottom</span>
-<span class="cmd">cd rockbottom</span>
-<span class="cmd">cmake -B build -DCMAKE_BUILD_TYPE=Release</span>
-<span class="cmd">cmake --build build -j</span>
-<span class="cmd">./build/rb</span></code></pre>
-  <p>Forgot <code>--recurse-submodules</code>? Run <code>git submodule update --init --recursive</code>. The Linux release binary needs only glibc 2.28 or newer, and there is a fully static <code>-musl</code> one without the window; the <a href="https://github.com/1ay1/rockbottom/releases/latest">release page</a> has the plain binaries and checksums.</p>
-</section>
-
-<section id="keys">
-  <h2>Keys</h2>
-  <dl class="facts">
-    <dt><kbd>↑</kbd> <kbd>↓</kbd> <kbd>j</kbd> <kbd>k</kbd></dt><dd>select a process</dd>
-    <dt><kbd>/</kbd></dt><dd>filter by name or pid, or <code>user:</code> <code>state:</code> <code>port:</code> <code>cpu:&gt;5</code></dd>
-    <dt><kbd>*</kbd></dt><dd>pin the selected process to the top</dd>
-    <dt><kbd>x</kbd> <kbd>K</kbd></dt><dd>end a process (SIGTERM) / kill it (SIGKILL), asks first; on Windows, close / End task</dd>
-    <dt><kbd>l</kbd> <kbd>r</kbd></dt><dd>send any signal / renice; on Windows, suspend or resume / priority class</dd>
-    <dt><kbd>t</kbd></dt><dd>process tree ↔ flat list</dd>
-    <dt><kbd>s</kbd></dt><dd>cycle sort, or <kbd>c</kbd> cpu · <kbd>m</kbd> mem · <kbd>i</kbd> i/o · <kbd>n</kbd> name · <kbd>P</kbd> pid · <kbd>o</kbd> port; <kbd>R</kbd> reverses</dd>
-    <dt><kbd>1</kbd>–<kbd>7</kbd></dt><dd>open a detail pane (<kbd>Enter</kbd> opens the process)</dd>
-    <dt><kbd>Space</kbd></dt><dd>pause and resume</dd>
-    <dt><kbd>T</kbd></dt><dd>theme picker</dd>
-    <dt><kbd>?</kbd></dt><dd>every key</dd>
-    <dt><kbd>q</kbd></dt><dd>quit</dd>
-  </dl>
-</section>
-
-<section id="faq">
-  <h2>Questions</h2>
-  <dl class="faq">
-    <dt>How is rockbottom different from htop or btop?</dt>
-    <dd>htop and btop show you the numbers. rockbottom reads them and tells you what's going on in one sentence: calm, busy, stressed or critical, and which process is to blame.</dd>
-    <dt>Which platforms does rockbottom run on?</dt>
-    <dd>Linux (x86_64 and arm64), macOS and Windows 10 or newer. Prebuilt binaries are for Linux, Apple Silicon Macs and Windows x64; an Intel Mac builds from source. On Windows rb also puts a live icon in the notification area.</dd>
-    <dt>Does it need any libraries installed?</dt>
-    <dd>No. The Linux release is one binary with the window, the terminal version and the tray icon in it, and needs only glibc 2.28 or newer. Where there is none (Alpine, NixOS, older servers) the installer takes a fully static one without the window. The Windows rb.exe uses only Windows' own DLLs; no VC++ redistributable is needed.</dd>
-    <dt>Can it replace nvtop?</dt>
-    <dd>For most people, yes. Press 4 for the GPU pane: load over time, VRAM, temperature, power, clocks, fan, encode and decode load, and the processes using VRAM. It works with NVIDIA, AMD and Intel, and with Mali and Adreno GPUs on phones and single-board computers.</dd>
-    <dt>A panel is empty. Why?</dt>
-    <dd>Each collector leaves its field blank when the data isn't there, for example a masked /sys or an ioctl that needs root. Run <code>rb --doctor</code> to see every collector's status and why, and paste it into the bug report.</dd>
-    <dt>Is rockbottom free?</dt>
-    <dd>Yes. It is free and open source software under the MIT license.</dd>
-  </dl>
-</section>
-
+<nav class="foot" aria-label="More"><a href="/rockbottom/docs/">docs</a><a href="/rockbottom/start/">five minutes with rb</a><a href="/rockbottom/keys/">keys</a><a href="/rockbottom/themes/">616 themes</a><a href="/rockbottom/faq/" id="faq">questions</a><a href="/rockbottom/build/" id="build">build it</a><a href="https://github.com/1ay1/rockbottom">github</a><a href="https://github.com/1ay1/rockbottom/issues">issues</a></nav>
+<p>MIT · no telemetry · <a href="https://github.com/1ay1/maya">maya</a> draws the terminal, <a href="https://github.com/1ay1/mayag">mayag</a> the window</p>
 </main>
-
-<footer>
-  <a href="https://github.com/1ay1/rockbottom">source</a> ·
-  <a href="https://github.com/1ay1/rockbottom/issues">issues</a> ·
-  <a href="https://github.com/1ay1/rockbottom/releases">releases</a> ·
-  <a href="https://github.com/1ay1/maya">maya, the TUI framework</a> ·
-  MIT · © 2026 Ayush Bhat
-</footer>
 
 </body>
 </html>

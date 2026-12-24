@@ -1,0 +1,31 @@
+0|systemd|0|12|0|0|/sbin/init
+1|systemd|1000|12|0|0|/usr/lib/systemd/systemd --user
+2|pipewire|1000|18|2|0|/usr/bin/pipewire
+2|sway|1000|140|4|0|/usr/bin/sway
+3|waybar|1000|46|1|0|waybar
+3|foot|1000|38|1|0|foot
+4|zsh|1000|9|0|0|-zsh
+5|cargo|1000|85|3|0|cargo build --release
+6|rustc|1000|640|135|0|rustc --crate-name tokio --edition=2021 -C opt-level=3
+6|rustc|1000|520|82|0|rustc --crate-name hyper --edition=2021 -C opt-level=3
+6|rustc|1000|410|58|0|rustc --crate-name serde_derive --edition=2021 -C opt-level=3
+4|zsh|1000|9|0|0|-zsh
+5|nvim|1000|72|1|0|nvim src/main.rs
+3|firefox|1000|620|12|0|/usr/lib/firefox/firefox
+4|Web Content|1000|480|21|0|/usr/lib/firefox/firefox -contentproc -childID 4 tab
+4|Web Content|1000|310|6|0|/usr/lib/firefox/firefox -contentproc -childID 7 tab
+4|Web Content|1000|190|1|0|/usr/lib/firefox/firefox -contentproc -childID 9 tab
+4|RDD Process|1000|64|3|0|/usr/lib/firefox/firefox -contentproc rdd
+3|code|1000|260|5|0|/usr/share/code/code --type=browser
+4|code|1000|420|9|0|/usr/share/code/code --type=renderer
+4|rust-analyzer|1000|900|34|0|/usr/bin/rust-analyzer
+3|spotify|1000|230|3|0|/opt/spotify/spotify
+1|node|1001|210|14|3000|node server.js
+1|postgres|88|96|2|5432|/usr/bin/postgres -D /var/lib/postgres/data
+2|postgres|88|38|1|0|postgres: walwriter
+2|postgres|88|52|3|0|postgres: app shop 127.0.0.1 idle
+1|redis-server|977|34|1|6379|/usr/bin/redis-server 127.0.0.1:6379
+1|nginx|0|14|1|8080|nginx: master process /usr/bin/nginx
+2|nginx|33|18|2|0|nginx: worker process
+1|sshd|0|8|0|22|sshd: /usr/bin/sshd -D
+1|syncthing|1001|88|2|8384|/usr/bin/syncthing serve --no-browser

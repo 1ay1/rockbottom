@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Installation · rockbottom</title>
+<meta name="description" content="One line on Linux and macOS, one line on Windows. Run it again to update.">
+<meta name="robots" content="index, follow, max-image-preview:large">
+<link rel="canonical" href="https://1ay1.github.io/rockbottom/install/">
+<meta name="color-scheme" content="dark light">
+<link rel="icon" href="/rockbottom/icon.svg" type="image/svg+xml">
+<link rel="preload" href="/rockbottom/fonts/mono-400.woff2" as="font" type="font/woff2" crossorigin>
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="rockbottom">
+<meta property="og:title" content="Installation · rockbottom">
+<meta property="og:description" content="One line on Linux and macOS, one line on Windows. Run it again to update.">
+<meta property="og:url" content="https://1ay1.github.io/rockbottom/install/">
+<meta property="og:image" content="https://1ay1.github.io/rockbottom/img/share.png">
+<meta property="og:image:alt" content="rockbottom: the verdict on top, dials, the last hour, apps and processes below">
+<meta name="twitter:card" content="summary_large_image">
+<script>(function(d){try{var t=localStorage.getItem("rb-theme"),c=localStorage.getItem("rb-css");if(t)d.dataset.theme=t;if(c)d.style.cssText=c}catch(e){}d.classList.add("js")})(document.documentElement)</script>
+<link rel="stylesheet" href="/rockbottom/style.css">
+<script src="/rockbottom/app.js" defer></script>
+</head>
+<body>
+<a class="skip" href="#main">skip to the text</a>
+<header class="nav">
+  <a class="brand" href="/rockbottom/"><i>▌</i>rockbottom</a>
+  <a class="ver" href="https://github.com/1ay1/rockbottom/releases/latest">v0.8.0</a>
+  <nav aria-label="Site"><a href="/rockbottom/docs/">docs</a><a href="/rockbottom/install/" aria-current=page>install</a><a href="/rockbottom/keys/">keys</a><a href="/rockbottom/cost/">what it costs</a></nav>
+  <div class="right"><button type="button" class="js-only" data-open="search">search <kbd>/</kbd></button><a href="https://github.com/1ay1/rockbottom">github</a><button type="button" class="js-only" data-open="themes">theme <span class="swatch" aria-hidden="true"><b></b><b></b><b></b><b></b></span></button></div>
+</header>
+<div class="docs">
+<aside class="side"><nav aria-label="Documentation"><p>getting started</p><ul><li><a href="/rockbottom/docs/">Introduction</a></li><li><a href="/rockbottom/install/" aria-current=page>Installation</a></li><li><a href="/rockbottom/start/">Five minutes</a></li></ul><p>using it</p><ul><li><a href="/rockbottom/verdict/">The verdict</a></li><li><a href="/rockbottom/window/">The window</a></li><li><a href="/rockbottom/terminal/">The terminal</a></li><li><a href="/rockbottom/processes/">Processes</a></li><li><a href="/rockbottom/tray/">Tray and menu bar</a></li><li><a href="/rockbottom/themes/">Themes and fonts</a></li><li><a href="/rockbottom/keys/">Keys</a></li></ul><p>your system</p><ul><li><a href="/rockbottom/linux/">Linux</a></li><li><a href="/rockbottom/macos/">macOS</a></li><li><a href="/rockbottom/windows/">Windows</a></li><li><a href="/rockbottom/platforms/">Platforms</a></li></ul><p>reference</p><ul><li><a href="/rockbottom/command-line/">Command line</a></li><li><a href="/rockbottom/cost/">What it costs</a></li><li><a href="/rockbottom/troubleshooting/">Troubleshooting</a></li><li><a href="/rockbottom/faq/">Questions</a></li><li><a href="/rockbottom/build/">Building</a></li><li><a href="/rockbottom/internals/">How it works</a></li></ul></nav></aside>
+<main id="main">
+<details class="pages"><summary>getting started · Installation</summary><nav aria-label="Documentation"><p>getting started</p><ul><li><a href="/rockbottom/docs/">Introduction</a></li><li><a href="/rockbottom/install/" aria-current=page>Installation</a></li><li><a href="/rockbottom/start/">Five minutes</a></li></ul><p>using it</p><ul><li><a href="/rockbottom/verdict/">The verdict</a></li><li><a href="/rockbottom/window/">The window</a></li><li><a href="/rockbottom/terminal/">The terminal</a></li><li><a href="/rockbottom/processes/">Processes</a></li><li><a href="/rockbottom/tray/">Tray and menu bar</a></li><li><a href="/rockbottom/themes/">Themes and fonts</a></li><li><a href="/rockbottom/keys/">Keys</a></li></ul><p>your system</p><ul><li><a href="/rockbottom/linux/">Linux</a></li><li><a href="/rockbottom/macos/">macOS</a></li><li><a href="/rockbottom/windows/">Windows</a></li><li><a href="/rockbottom/platforms/">Platforms</a></li></ul><p>reference</p><ul><li><a href="/rockbottom/command-line/">Command line</a></li><li><a href="/rockbottom/cost/">What it costs</a></li><li><a href="/rockbottom/troubleshooting/">Troubleshooting</a></li><li><a href="/rockbottom/faq/">Questions</a></li><li><a href="/rockbottom/build/">Building</a></li><li><a href="/rockbottom/internals/">How it works</a></li></ul></nav></details>
+<h1>Installation</h1>
+<p class="lead">One line on Linux and macOS, one line on Windows. Run it again to update.</p>
+<p class="meta"><button type="button" class="js-only" data-copy-page>copy page</button><a href="/rockbottom/install/index.md">view .md</a><a href="https://github.com/1ay1/rockbottom/edit/master/site/pages/02-install.md">edit</a></p>
+<article><h2 id="linux-and-macos"><a class="anchor" href="#linux-and-macos" aria-label="Link to this section"></a>Linux and macOS</h2>
+<div class="code" data-lang="sh"><pre><code><span class="cmd">curl -fsSL https://raw.githubusercontent.com/1ay1/rockbottom/master/install.sh | sh</span></code></pre></div>
+
+<p>It picks the build for your machine, checks its SHA-256, puts <code class="cmd">rb</code> in <code class="path">~/.local/bin</code>, and adds that directory to the startup files of Bash, zsh, fish and <code class="cmd">sh</code>. Open a new terminal, then:</p>
+<div class="code" data-lang="sh"><pre><code><span class="cmd">rb</span></code></pre></div>
+
+<h2 id="windows"><a class="anchor" href="#windows" aria-label="Link to this section"></a>Windows</h2>
+<p>Windows 10 or newer, in PowerShell:</p>
+<div class="code" data-lang="powershell"><pre><code><span class="cmd">irm https://github.com/1ay1/rockbottom/releases/latest/download/install.ps1 | iex</span>
+<span class="cmd">rb</span></code></pre></div>
+
+<p>The same check of the SHA-256, installed to <code class="path">%LOCALAPPDATA%\Programs\rockbottom</code> and added to your Path. No administrator rights, and no Visual C++ redistributable.</p>
+<h2 id="what-there-is-a-build-for"><a class="anchor" href="#what-there-is-a-build-for" aria-label="Link to this section"></a>What there is a build for</h2>
+<div class="table"><table>
+<thead>
+<tr>
+<th>System</th>
+<th>Processor</th>
+<th></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Linux</td>
+<td>x86_64, arm64</td>
+<td>any distribution</td>
+</tr>
+<tr>
+<td>macOS</td>
+<td>Apple silicon</td>
+<td>an Intel Mac <a href="/rockbottom/build/">builds from source</a></td>
+</tr>
+<tr>
+<td>Windows 10, 11</td>
+<td>x64</td>
+<td>runs under emulation on ARM</td>
+</tr>
+</tbody>
+</table></div>
+<p class="hung next"><span class="tag">next</span>From the next release the Linux build has the window in it and needs glibc 2.28 or newer (Debian 10, Ubuntu 18.10, RHEL 8). Where that is missing, as on Alpine and NixOS, the same installer takes a fully static build without the window. The Linux build of 0.8.0 is fully static and runs anywhere.</p>
+<h2 id="installer-options"><a class="anchor" href="#installer-options" aria-label="Link to this section"></a>Installer options</h2>
+<div class="code" data-lang="sh"><pre><code><span class="cmd">curl -fsSL https://raw.githubusercontent.com/1ay1/rockbottom/master/install.sh | sudo sh -s -- --prefix /usr/local<span class="c">   # into /usr/local/bin</span></span>
+<span class="cmd">curl -fsSL https://raw.githubusercontent.com/1ay1/rockbottom/master/install.sh | sh -s -- --version 0.8.0<span class="c">       # this version</span></span></code></pre></div>
+
+<p><code>install.ps1</code> has the same two, as <code class="env">-Prefix</code> and <code class="env">-Version</code>.</p>
+<h2 id="by-hand"><a class="anchor" href="#by-hand" aria-label="Link to this section"></a>By hand</h2>
+<p>The <a href="https://github.com/1ay1/rockbottom/releases/latest">release page</a> has the plain binaries and a <code>SHA256SUMS</code>. Download the one for your system, make it executable, and put it anywhere on your PATH. There is nothing else to install.</p>
+<h2 id="update"><a class="anchor" href="#update" aria-label="Link to this section"></a>Update</h2>
+<p>Run the install line again.</p>
+<h2 id="uninstall"><a class="anchor" href="#uninstall" aria-label="Link to this section"></a>Uninstall</h2>
+<p>Turn off <strong>Start at Login</strong> (on Windows, <strong>Start with Windows</strong>) and quit the icon from its menu, if you use it. Then:</p>
+<div class="code" data-lang="sh"><pre><code><span class="cmd">rm ~/.local/bin/rb</span>
+<span class="cmd">rm -r ~/.config/rockbottom<span class="c">   # your settings</span></span></code></pre></div>
+
+<p>If you ran <code class="cmd">rb --install-app</code> on Linux, also delete <code class="path">~/.local/share/applications/rockbottom.desktop</code>; on a Mac, drag Rockbottom.app to the Trash. On Windows, delete <code class="path">%LOCALAPPDATA%\Programs\rockbottom</code> and <code class="path">%APPDATA%\rockbottom</code>.</p></article>
+<nav class="around" aria-label="Next pages"><a rel="prev" href="/rockbottom/docs/"><span>previous</span>What rockbottom is</a><a rel="next" href="/rockbottom/start/"><span>next</span>Five minutes with rb</a></nav>
+</main>
+<aside class="toc"><p>on this page</p><ul><li class="l2"><a href="#linux-and-macos">Linux and macOS</a></li><li class="l2"><a href="#windows">Windows</a></li><li class="l2"><a href="#what-there-is-a-build-for">What there is a build for</a></li><li class="l2"><a href="#installer-options">Installer options</a></li><li class="l2"><a href="#by-hand">By hand</a></li><li class="l2"><a href="#update">Update</a></li><li class="l2"><a href="#uninstall">Uninstall</a></li></ul></aside>
+</div>
+</body>
+</html>

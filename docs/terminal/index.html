@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>The terminal · rockbottom</title>
+<meta name="description" content="The same readings and the same verdict, in text. For ssh, servers, and anyone who lives there.">
+<meta name="robots" content="index, follow, max-image-preview:large">
+<link rel="canonical" href="https://1ay1.github.io/rockbottom/terminal/">
+<meta name="color-scheme" content="dark light">
+<link rel="icon" href="/rockbottom/icon.svg" type="image/svg+xml">
+<link rel="preload" href="/rockbottom/fonts/mono-400.woff2" as="font" type="font/woff2" crossorigin>
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="rockbottom">
+<meta property="og:title" content="The terminal · rockbottom">
+<meta property="og:description" content="The same readings and the same verdict, in text. For ssh, servers, and anyone who lives there.">
+<meta property="og:url" content="https://1ay1.github.io/rockbottom/terminal/">
+<meta property="og:image" content="https://1ay1.github.io/rockbottom/img/share.png">
+<meta property="og:image:alt" content="rockbottom: the verdict on top, dials, the last hour, apps and processes below">
+<meta name="twitter:card" content="summary_large_image">
+<script>(function(d){try{var t=localStorage.getItem("rb-theme"),c=localStorage.getItem("rb-css");if(t)d.dataset.theme=t;if(c)d.style.cssText=c}catch(e){}d.classList.add("js")})(document.documentElement)</script>
+<link rel="stylesheet" href="/rockbottom/style.css">
+<script src="/rockbottom/app.js" defer></script>
+</head>
+<body>
+<a class="skip" href="#main">skip to the text</a>
+<header class="nav">
+  <a class="brand" href="/rockbottom/"><i>▌</i>rockbottom</a>
+  <a class="ver" href="https://github.com/1ay1/rockbottom/releases/latest">v0.8.0</a>
+  <nav aria-label="Site"><a href="/rockbottom/docs/" aria-current=page>docs</a><a href="/rockbottom/install/">install</a><a href="/rockbottom/keys/">keys</a><a href="/rockbottom/cost/">what it costs</a></nav>
+  <div class="right"><button type="button" class="js-only" data-open="search">search <kbd>/</kbd></button><a href="https://github.com/1ay1/rockbottom">github</a><button type="button" class="js-only" data-open="themes">theme <span class="swatch" aria-hidden="true"><b></b><b></b><b></b><b></b></span></button></div>
+</header>
+<div class="docs">
+<aside class="side"><nav aria-label="Documentation"><p>getting started</p><ul><li><a href="/rockbottom/docs/">Introduction</a></li><li><a href="/rockbottom/install/">Installation</a></li><li><a href="/rockbottom/start/">Five minutes</a></li></ul><p>using it</p><ul><li><a href="/rockbottom/verdict/">The verdict</a></li><li><a href="/rockbottom/window/">The window</a></li><li><a href="/rockbottom/terminal/" aria-current=page>The terminal</a></li><li><a href="/rockbottom/processes/">Processes</a></li><li><a href="/rockbottom/tray/">Tray and menu bar</a></li><li><a href="/rockbottom/themes/">Themes and fonts</a></li><li><a href="/rockbottom/keys/">Keys</a></li></ul><p>your system</p><ul><li><a href="/rockbottom/linux/">Linux</a></li><li><a href="/rockbottom/macos/">macOS</a></li><li><a href="/rockbottom/windows/">Windows</a></li><li><a href="/rockbottom/platforms/">Platforms</a></li></ul><p>reference</p><ul><li><a href="/rockbottom/command-line/">Command line</a></li><li><a href="/rockbottom/cost/">What it costs</a></li><li><a href="/rockbottom/troubleshooting/">Troubleshooting</a></li><li><a href="/rockbottom/faq/">Questions</a></li><li><a href="/rockbottom/build/">Building</a></li><li><a href="/rockbottom/internals/">How it works</a></li></ul></nav></aside>
+<main id="main">
+<details class="pages"><summary>using it · The terminal</summary><nav aria-label="Documentation"><p>getting started</p><ul><li><a href="/rockbottom/docs/">Introduction</a></li><li><a href="/rockbottom/install/">Installation</a></li><li><a href="/rockbottom/start/">Five minutes</a></li></ul><p>using it</p><ul><li><a href="/rockbottom/verdict/">The verdict</a></li><li><a href="/rockbottom/window/">The window</a></li><li><a href="/rockbottom/terminal/" aria-current=page>The terminal</a></li><li><a href="/rockbottom/processes/">Processes</a></li><li><a href="/rockbottom/tray/">Tray and menu bar</a></li><li><a href="/rockbottom/themes/">Themes and fonts</a></li><li><a href="/rockbottom/keys/">Keys</a></li></ul><p>your system</p><ul><li><a href="/rockbottom/linux/">Linux</a></li><li><a href="/rockbottom/macos/">macOS</a></li><li><a href="/rockbottom/windows/">Windows</a></li><li><a href="/rockbottom/platforms/">Platforms</a></li></ul><p>reference</p><ul><li><a href="/rockbottom/command-line/">Command line</a></li><li><a href="/rockbottom/cost/">What it costs</a></li><li><a href="/rockbottom/troubleshooting/">Troubleshooting</a></li><li><a href="/rockbottom/faq/">Questions</a></li><li><a href="/rockbottom/build/">Building</a></li><li><a href="/rockbottom/internals/">How it works</a></li></ul></nav></details>
+<h1>The terminal</h1>
+<p class="lead">The same readings and the same verdict, in text. For ssh, servers, and anyone who lives there.</p>
+<p class="meta"><button type="button" class="js-only" data-copy-page>copy page</button><a href="/rockbottom/terminal/index.md">view .md</a><a href="https://github.com/1ay1/rockbottom/edit/master/site/pages/06-terminal.md">edit</a></p>
+<article><div class="code" data-lang="sh"><pre><code><span class="cmd">rb<span class="c">          # over ssh or without a screen</span></span>
+<span class="cmd">rb --tui<span class="c">    # always</span></span></code></pre></div>
+
+<p class="hung next"><span class="tag">next</span><code class="env">--tui</code> arrives with the next release. In 0.8.0 plain <code class="cmd">rb</code> is the terminal version everywhere.</p>
+<figure><a class="only-dark" href="/rockbottom/img/term-main-dark.webp"><img src="/rockbottom/img/term-main-dark.webp" width="1112" height="712" loading="lazy" decoding="async" alt="The main screen of the terminal version"></a><a class="only-light" href="/rockbottom/img/term-main-light.webp"><img src="/rockbottom/img/term-main-light.webp" width="1112" height="712" loading="lazy" decoding="async" alt="The main screen of the terminal version"></a><figcaption>the main screen</figcaption></figure>
+<h2 id="the-main-screen"><a class="anchor" href="#the-main-screen" aria-label="Link to this section"></a>The main screen</h2>
+<ul>
+<li><strong>CPU</strong>: total, every core, and a graph.</li>
+<li><strong>Memory</strong>: RAM and swap. "Available" is <a href="/rockbottom/verdict/#reading-memory">the number that matters</a>.</li>
+<li><strong>Network</strong>: up and down for each interface.</li>
+<li><strong>Disk</strong>: read and write speed, and your drives, fullest first.</li>
+<li><strong>Processes</strong>: <code>●</code> is working, <code>◆</code> is waiting for the disk, <code>»</code> is what the verdict blames. PORT is what a program listens on: <code>:8080 +2</code> means two more.</li>
+<li><strong>Battery</strong>, in the corner, if there is one.</li>
+</ul>
+<h2 id="panes"><a class="anchor" href="#panes" aria-label="Link to this section"></a>Panes</h2>
+<p>A number opens one, another number switches, <kbd>Esc</kbd> goes back. Clicking a panel works too. Each has a plain-language reading of what it shows.</p>
+<h3 id="1-cpu"><a class="anchor" href="#1-cpu" aria-label="Link to this section"></a><kbd>1</kbd> CPU</h3>
+<p>Load over time, and the 1, 5 and 15 minute averages read against your number of cores. A strip shows how the work is spread, which gives away the program that can only use one core. Every core with its clock, the temperature, and whether the machine is throttling.</p>
+<figure><a class="only-dark" href="/rockbottom/img/term-cpu-dark.webp"><img src="/rockbottom/img/term-cpu-dark.webp" width="1112" height="712" loading="lazy" decoding="async" alt="The CPU pane"></a><a class="only-light" href="/rockbottom/img/term-cpu-light.webp"><img src="/rockbottom/img/term-cpu-light.webp" width="1112" height="712" loading="lazy" decoding="async" alt="The CPU pane"></a><figcaption>pane 1</figcaption></figure>
+<h3 id="2-memory"><a class="anchor" href="#2-memory" aria-label="Link to this section"></a><kbd>2</kbd> Memory</h3>
+<p>The trend, what is used, cached, buffered and available, swap and how fast it is moving, and the biggest processes.</p>
+<h3 id="3-network"><a class="anchor" href="#3-network" aria-label="Link to this section"></a><kbd>3</kbd> Network</h3>
+<p>Every interface with its graph and totals, bursts, and link state. For Wi-Fi: the network, band, speed and signal. Below, who is connected to what.</p>
+<h3 id="4-gpu"><a class="anchor" href="#4-gpu" aria-label="Link to this section"></a><kbd>4</kbd> GPU</h3>
+<p>Load over time, video memory, temperature, power, clocks, fan, video encode and decode, and the processes using it. NVIDIA, AMD and Intel, and Mali and Adreno on phones and small boards. What a GPU doesn't report is left out. Several stack.</p>
+<figure><a class="only-dark" href="/rockbottom/img/term-gpu-dark.webp"><img src="/rockbottom/img/term-gpu-dark.webp" width="1112" height="712" loading="lazy" decoding="async" alt="The GPU pane with load, video memory, temperature, power and clocks"></a><a class="only-light" href="/rockbottom/img/term-gpu-light.webp"><img src="/rockbottom/img/term-gpu-light.webp" width="1112" height="712" loading="lazy" decoding="async" alt="The GPU pane with load, video memory, temperature, power and clocks"></a><figcaption>pane 4</figcaption></figure>
+<h3 id="5-disk"><a class="anchor" href="#5-disk" aria-label="Link to this section"></a><kbd>5</kbd> Disk</h3>
+<p>Read and write, whether the disk is what everything waits for, every filesystem with its free space, and the processes using the disk now.</p>
+<h3 id="6-process"><a class="anchor" href="#6-process" aria-label="Link to this section"></a><kbd>6</kbd> Process</h3>
+<p>The one you've chosen, in full; <kbd>Enter</kbd> opens it too. Command line, CPU and memory with its rank, disk, threads, owner, ports, and its state in words: "waiting on I/O, can't be killed". <kbd>←</kbd> goes to its parent and <kbd>→</kbd> to its busiest child.</p>
+<figure><a class="only-dark" href="/rockbottom/img/term-process-dark.webp"><img src="/rockbottom/img/term-process-dark.webp" width="1112" height="712" loading="lazy" decoding="async" alt="The process pane for rustc"></a><a class="only-light" href="/rockbottom/img/term-process-light.webp"><img src="/rockbottom/img/term-process-light.webp" width="1112" height="712" loading="lazy" decoding="async" alt="The process pane for rustc"></a><figcaption>pane 6</figcaption></figure>
+<h3 id="7-users"><a class="anchor" href="#7-users" aria-label="Link to this section"></a><kbd>7</kbd> Users</h3>
+<p>For shared machines: each person's CPU, memory, processes, disk traffic, logins and disk space. <kbd>Enter</kbd> opens one, <kbd>f</kbd> shows only their processes, <kbd>X</kbd> ends all of them after asking. It refuses root, and never ends rb itself.</p>
+<p>Disk space comes from quotas where there are any. Otherwise rb measures home directories in the background: <code>—</code> is not measured yet, <code>≥112G</code> is at least that much.</p>
+<h2 id="the-mouse"><a class="anchor" href="#the-mouse" aria-label="Link to this section"></a>The mouse</h2>
+<p>Click selects, double-click opens, right-click ends (after asking), a click on a heading sorts, and the wheel scrolls.</p></article>
+<nav class="around" aria-label="Next pages"><a rel="prev" href="/rockbottom/window/"><span>previous</span>The window</a><a rel="next" href="/rockbottom/processes/"><span>next</span>Processes</a></nav>
+</main>
+<aside class="toc"><p>on this page</p><ul><li class="l2"><a href="#the-main-screen">The main screen</a></li><li class="l2"><a href="#panes">Panes</a></li><li class="l3"><a href="#1-cpu">1 CPU</a></li><li class="l3"><a href="#2-memory">2 Memory</a></li><li class="l3"><a href="#3-network">3 Network</a></li><li class="l3"><a href="#4-gpu">4 GPU</a></li><li class="l3"><a href="#5-disk">5 Disk</a></li><li class="l3"><a href="#6-process">6 Process</a></li><li class="l3"><a href="#7-users">7 Users</a></li><li class="l2"><a href="#the-mouse">The mouse</a></li></ul></aside>
+</div>
+</body>
+</html>

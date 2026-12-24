@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>What it costs to run · rockbottom</title>
+<meta name="description" content="A monitor that eats a core is part of the problem, so this is measured.">
+<meta name="robots" content="index, follow, max-image-preview:large">
+<link rel="canonical" href="https://1ay1.github.io/rockbottom/cost/">
+<meta name="color-scheme" content="dark light">
+<link rel="icon" href="/rockbottom/icon.svg" type="image/svg+xml">
+<link rel="preload" href="/rockbottom/fonts/mono-400.woff2" as="font" type="font/woff2" crossorigin>
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="rockbottom">
+<meta property="og:title" content="What it costs to run · rockbottom">
+<meta property="og:description" content="A monitor that eats a core is part of the problem, so this is measured.">
+<meta property="og:url" content="https://1ay1.github.io/rockbottom/cost/">
+<meta property="og:image" content="https://1ay1.github.io/rockbottom/img/share.png">
+<meta property="og:image:alt" content="rockbottom: the verdict on top, dials, the last hour, apps and processes below">
+<meta name="twitter:card" content="summary_large_image">
+<script>(function(d){try{var t=localStorage.getItem("rb-theme"),c=localStorage.getItem("rb-css");if(t)d.dataset.theme=t;if(c)d.style.cssText=c}catch(e){}d.classList.add("js")})(document.documentElement)</script>
+<link rel="stylesheet" href="/rockbottom/style.css">
+<script src="/rockbottom/app.js" defer></script>
+</head>
+<body>
+<a class="skip" href="#main">skip to the text</a>
+<header class="nav">
+  <a class="brand" href="/rockbottom/"><i>▌</i>rockbottom</a>
+  <a class="ver" href="https://github.com/1ay1/rockbottom/releases/latest">v0.8.0</a>
+  <nav aria-label="Site"><a href="/rockbottom/docs/">docs</a><a href="/rockbottom/install/">install</a><a href="/rockbottom/keys/">keys</a><a href="/rockbottom/cost/" aria-current=page>what it costs</a></nav>
+  <div class="right"><button type="button" class="js-only" data-open="search">search <kbd>/</kbd></button><a href="https://github.com/1ay1/rockbottom">github</a><button type="button" class="js-only" data-open="themes">theme <span class="swatch" aria-hidden="true"><b></b><b></b><b></b><b></b></span></button></div>
+</header>
+<div class="docs">
+<aside class="side"><nav aria-label="Documentation"><p>getting started</p><ul><li><a href="/rockbottom/docs/">Introduction</a></li><li><a href="/rockbottom/install/">Installation</a></li><li><a href="/rockbottom/start/">Five minutes</a></li></ul><p>using it</p><ul><li><a href="/rockbottom/verdict/">The verdict</a></li><li><a href="/rockbottom/window/">The window</a></li><li><a href="/rockbottom/terminal/">The terminal</a></li><li><a href="/rockbottom/processes/">Processes</a></li><li><a href="/rockbottom/tray/">Tray and menu bar</a></li><li><a href="/rockbottom/themes/">Themes and fonts</a></li><li><a href="/rockbottom/keys/">Keys</a></li></ul><p>your system</p><ul><li><a href="/rockbottom/linux/">Linux</a></li><li><a href="/rockbottom/macos/">macOS</a></li><li><a href="/rockbottom/windows/">Windows</a></li><li><a href="/rockbottom/platforms/">Platforms</a></li></ul><p>reference</p><ul><li><a href="/rockbottom/command-line/">Command line</a></li><li><a href="/rockbottom/cost/" aria-current=page>What it costs</a></li><li><a href="/rockbottom/troubleshooting/">Troubleshooting</a></li><li><a href="/rockbottom/faq/">Questions</a></li><li><a href="/rockbottom/build/">Building</a></li><li><a href="/rockbottom/internals/">How it works</a></li></ul></nav></aside>
+<main id="main">
+<details class="pages"><summary>reference · What it costs</summary><nav aria-label="Documentation"><p>getting started</p><ul><li><a href="/rockbottom/docs/">Introduction</a></li><li><a href="/rockbottom/install/">Installation</a></li><li><a href="/rockbottom/start/">Five minutes</a></li></ul><p>using it</p><ul><li><a href="/rockbottom/verdict/">The verdict</a></li><li><a href="/rockbottom/window/">The window</a></li><li><a href="/rockbottom/terminal/">The terminal</a></li><li><a href="/rockbottom/processes/">Processes</a></li><li><a href="/rockbottom/tray/">Tray and menu bar</a></li><li><a href="/rockbottom/themes/">Themes and fonts</a></li><li><a href="/rockbottom/keys/">Keys</a></li></ul><p>your system</p><ul><li><a href="/rockbottom/linux/">Linux</a></li><li><a href="/rockbottom/macos/">macOS</a></li><li><a href="/rockbottom/windows/">Windows</a></li><li><a href="/rockbottom/platforms/">Platforms</a></li></ul><p>reference</p><ul><li><a href="/rockbottom/command-line/">Command line</a></li><li><a href="/rockbottom/cost/" aria-current=page>What it costs</a></li><li><a href="/rockbottom/troubleshooting/">Troubleshooting</a></li><li><a href="/rockbottom/faq/">Questions</a></li><li><a href="/rockbottom/build/">Building</a></li><li><a href="/rockbottom/internals/">How it works</a></li></ul></nav></details>
+<h1>What it costs to run</h1>
+<p class="lead">A monitor that eats a core is part of the problem, so this is measured.</p>
+<p class="meta"><button type="button" class="js-only" data-copy-page>copy page</button><a href="/rockbottom/cost/index.md">view .md</a><a href="https://github.com/1ay1/rockbottom/edit/master/site/pages/16-cost.md">edit</a></p>
+<article><p>All four at once, on one busy machine, refreshing once a second:</p>
+<div class="table"><table>
+<thead>
+<tr>
+<th></th>
+<th>CPU, of one core</th>
+<th>Memory</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>rb</strong>, reading the GPU too</td>
+<td><strong>0.9%</strong></td>
+<td>9 MB</td>
+</tr>
+<tr>
+<td>top</td>
+<td>1.1%</td>
+<td>6 MB</td>
+</tr>
+<tr>
+<td>btop</td>
+<td>1.5%</td>
+<td>34 MB</td>
+</tr>
+<tr>
+<td>htop</td>
+<td>6.1%</td>
+<td>9 MB</td>
+</tr>
+</tbody>
+</table></div>
+<p>rb used the least CPU of the four while also reading the GPU, the sensors and the open ports. top uses less memory.</p>
+<p class="hung next"><span class="tag">next</span>These are the numbers of the current source on Linux. 0.8.0 uses more than twice that CPU.</p>
+<h2 id="how-it-was-measured"><a class="anchor" href="#how-it-was-measured" aria-label="Link to this section"></a>How it was measured</h2>
+<p>An i5-12400F (12 threads) with an RTX 4060, about 540 processes, the machine compiling throughout; terminals of 120×30; the median of three runs of 35 seconds. CPU time is the kernel's own count, helpers such as <code>nvidia-smi</code> included. With 1,700 processes: rb 1.8%, top and btop 3.0%, htop 9.2%.</p>
+<p>Do it on yours, with any monitors you like:</p>
+<div class="code" data-lang="sh"><pre><code><span class="cmd">tests/cost.py 35 "rb=build/rb --tui" btop "htop=htop -d 10" "top=top -d 1"</span>
+<span class="cmd">RB_PHASE=1 rb --bench<span class="c">    # what each part of rb costs</span></span></code></pre></div>
+
+<h2 id="why-it-is-cheap"><a class="anchor" href="#why-it-is-cheap" aria-label="Link to this section"></a>Why it is cheap</h2>
+<ul>
+<li><strong>A process that hasn't run isn't read again.</strong> The kernel keeps a clock of the CPU each process has used, and asking for it is much cheaper than reading the process. On a desktop three in four haven't moved.</li>
+<li><strong>New processes are found by number.</strong> The kernel hands out pids in order, so rb asks about the few since last time and doesn't list all of <code class="path">/proc</code>.</li>
+<li><strong>Slow things are read slowly.</strong> Drives, sensors and the GPU have their own pace.</li>
+<li><strong>What you aren't looking at isn't collected.</strong> The connection table, the GPU's processes and home directory sizes are read while they're on screen.</li>
+<li><strong>Only what changed is drawn.</strong> A list of 40,000 processes draws as fast as one of 400.</li>
+</ul>
+<p>The first two are Linux's; macOS and Windows read their process tables the usual way.</p>
+<h2 id="starting-up"><a class="anchor" href="#starting-up" aria-label="Link to this section"></a>Starting up</h2>
+<p>The first picture has real numbers in it after a few milliseconds: about 7 ms on an M1. Slow one-time probes run just after.</p></article>
+<nav class="around" aria-label="Next pages"><a rel="prev" href="/rockbottom/command-line/"><span>previous</span>Command line and settings</a><a rel="next" href="/rockbottom/troubleshooting/"><span>next</span>Troubleshooting</a></nav>
+</main>
+<aside class="toc"><p>on this page</p><ul><li class="l2"><a href="#how-it-was-measured">How it was measured</a></li><li class="l2"><a href="#why-it-is-cheap">Why it is cheap</a></li><li class="l2"><a href="#starting-up">Starting up</a></li></ul></aside>
+</div>
+</body>
+</html>

@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>What rockbottom is · rockbottom</title>
+<meta name="description" content="A system monitor that reads the numbers for you: one sentence says whether your computer is fine and, if it isn&#x27;t, what is to blame.">
+<meta name="robots" content="index, follow, max-image-preview:large">
+<link rel="canonical" href="https://1ay1.github.io/rockbottom/docs/">
+<meta name="color-scheme" content="dark light">
+<link rel="icon" href="/rockbottom/icon.svg" type="image/svg+xml">
+<link rel="preload" href="/rockbottom/fonts/mono-400.woff2" as="font" type="font/woff2" crossorigin>
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="rockbottom">
+<meta property="og:title" content="What rockbottom is · rockbottom">
+<meta property="og:description" content="A system monitor that reads the numbers for you: one sentence says whether your computer is fine and, if it isn&#x27;t, what is to blame.">
+<meta property="og:url" content="https://1ay1.github.io/rockbottom/docs/">
+<meta property="og:image" content="https://1ay1.github.io/rockbottom/img/share.png">
+<meta property="og:image:alt" content="rockbottom: the verdict on top, dials, the last hour, apps and processes below">
+<meta name="twitter:card" content="summary_large_image">
+<script>(function(d){try{var t=localStorage.getItem("rb-theme"),c=localStorage.getItem("rb-css");if(t)d.dataset.theme=t;if(c)d.style.cssText=c}catch(e){}d.classList.add("js")})(document.documentElement)</script>
+<link rel="stylesheet" href="/rockbottom/style.css">
+<script src="/rockbottom/app.js" defer></script>
+</head>
+<body>
+<a class="skip" href="#main">skip to the text</a>
+<header class="nav">
+  <a class="brand" href="/rockbottom/"><i>▌</i>rockbottom</a>
+  <a class="ver" href="https://github.com/1ay1/rockbottom/releases/latest">v0.8.0</a>
+  <nav aria-label="Site"><a href="/rockbottom/docs/" aria-current=page>docs</a><a href="/rockbottom/install/">install</a><a href="/rockbottom/keys/">keys</a><a href="/rockbottom/cost/">what it costs</a></nav>
+  <div class="right"><button type="button" class="js-only" data-open="search">search <kbd>/</kbd></button><a href="https://github.com/1ay1/rockbottom">github</a><button type="button" class="js-only" data-open="themes">theme <span class="swatch" aria-hidden="true"><b></b><b></b><b></b><b></b></span></button></div>
+</header>
+<div class="docs">
+<aside class="side"><nav aria-label="Documentation"><p>getting started</p><ul><li><a href="/rockbottom/docs/" aria-current=page>Introduction</a></li><li><a href="/rockbottom/install/">Installation</a></li><li><a href="/rockbottom/start/">Five minutes</a></li></ul><p>using it</p><ul><li><a href="/rockbottom/verdict/">The verdict</a></li><li><a href="/rockbottom/window/">The window</a></li><li><a href="/rockbottom/terminal/">The terminal</a></li><li><a href="/rockbottom/processes/">Processes</a></li><li><a href="/rockbottom/tray/">Tray and menu bar</a></li><li><a href="/rockbottom/themes/">Themes and fonts</a></li><li><a href="/rockbottom/keys/">Keys</a></li></ul><p>your system</p><ul><li><a href="/rockbottom/linux/">Linux</a></li><li><a href="/rockbottom/macos/">macOS</a></li><li><a href="/rockbottom/windows/">Windows</a></li><li><a href="/rockbottom/platforms/">Platforms</a></li></ul><p>reference</p><ul><li><a href="/rockbottom/command-line/">Command line</a></li><li><a href="/rockbottom/cost/">What it costs</a></li><li><a href="/rockbottom/troubleshooting/">Troubleshooting</a></li><li><a href="/rockbottom/faq/">Questions</a></li><li><a href="/rockbottom/build/">Building</a></li><li><a href="/rockbottom/internals/">How it works</a></li></ul></nav></aside>
+<main id="main">
+<details class="pages"><summary>getting started · Introduction</summary><nav aria-label="Documentation"><p>getting started</p><ul><li><a href="/rockbottom/docs/" aria-current=page>Introduction</a></li><li><a href="/rockbottom/install/">Installation</a></li><li><a href="/rockbottom/start/">Five minutes</a></li></ul><p>using it</p><ul><li><a href="/rockbottom/verdict/">The verdict</a></li><li><a href="/rockbottom/window/">The window</a></li><li><a href="/rockbottom/terminal/">The terminal</a></li><li><a href="/rockbottom/processes/">Processes</a></li><li><a href="/rockbottom/tray/">Tray and menu bar</a></li><li><a href="/rockbottom/themes/">Themes and fonts</a></li><li><a href="/rockbottom/keys/">Keys</a></li></ul><p>your system</p><ul><li><a href="/rockbottom/linux/">Linux</a></li><li><a href="/rockbottom/macos/">macOS</a></li><li><a href="/rockbottom/windows/">Windows</a></li><li><a href="/rockbottom/platforms/">Platforms</a></li></ul><p>reference</p><ul><li><a href="/rockbottom/command-line/">Command line</a></li><li><a href="/rockbottom/cost/">What it costs</a></li><li><a href="/rockbottom/troubleshooting/">Troubleshooting</a></li><li><a href="/rockbottom/faq/">Questions</a></li><li><a href="/rockbottom/build/">Building</a></li><li><a href="/rockbottom/internals/">How it works</a></li></ul></nav></details>
+<h1>What rockbottom is</h1>
+<p class="lead">A system monitor that reads the numbers for you: one sentence says whether your computer is fine and, if it isn't, what is to blame.</p>
+<p class="meta"><button type="button" class="js-only" data-copy-page>copy page</button><a href="/rockbottom/docs/index.md">view .md</a><a href="https://github.com/1ay1/rockbottom/edit/master/site/pages/01-docs.md">edit</a></p>
+<article><p><code>htop</code>, <code>btop</code> and Task Manager show you numbers and leave the reading to you. rockbottom, <code class="cmd">rb</code> for short, does the reading. It looks at the same CPU, memory, disk, network and GPU, and puts its conclusion at the top:</p>
+<figure><a class="only-dark" href="/rockbottom/img/term-main-dark.webp"><img src="/rockbottom/img/term-main-dark.webp" width="1112" height="712" loading="lazy" decoding="async" alt="rb in a terminal: the verdict on top, CPU, memory, network and disk panels, and the process list"></a><a class="only-light" href="/rockbottom/img/term-main-light.webp"><img src="/rockbottom/img/term-main-light.webp" width="1112" height="712" loading="lazy" decoding="async" alt="rb in a terminal: the verdict on top, CPU, memory, network and disk panels, and the process list"></a><figcaption>the terminal version on a staged machine: the programs are stand-ins, the readings are real</figcaption></figure>
+<h2 id="two-faces-one-program"><a class="anchor" href="#two-faces-one-program" aria-label="Link to this section"></a>Two faces, one program</h2>
+<ul>
+<li><strong><a href="/rockbottom/window/">The window</a></strong>: dials, an hour of history, apps as tiles, a process tree. Everything can be clicked, and everything can be done from the keyboard.</li>
+<li><strong><a href="/rockbottom/terminal/">The terminal</a></strong>: the same readings and the same verdict in text, for ssh, servers and people who live there.</li>
+</ul>
+<p>Both come in one binary, with an icon for the <a href="/rockbottom/tray/">tray or menu bar</a>. It has no runtime dependencies and no account, and it sends nothing anywhere.</p>
+<p class="hung next"><span class="tag">next</span>Version 0.8.0, which the installer gives you, is the terminal version, plus the tray icon on Windows. The window, the Mac's menu-bar item and the Linux tray are finished but not released yet. To have them today, <a href="/rockbottom/build/">build from source</a>; it is five commands.</p>
+<h2 id="where-to-go"><a class="anchor" href="#where-to-go" aria-label="Link to this section"></a>Where to go</h2>
+<div class="table"><table>
+<thead>
+<tr>
+<th>You want to</th>
+<th>Read</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>get it running</td>
+<td><a href="/rockbottom/install/">Installation</a></td>
+</tr>
+<tr>
+<td>know the few things worth knowing</td>
+<td><a href="/rockbottom/start/">Five minutes with rb</a></td>
+</tr>
+<tr>
+<td>understand the sentence at the top</td>
+<td><a href="/rockbottom/verdict/">The verdict</a></td>
+</tr>
+<tr>
+<td>find, end or pause a process</td>
+<td><a href="/rockbottom/processes/">Processes</a></td>
+</tr>
+<tr>
+<td>look up a key</td>
+<td><a href="/rockbottom/keys/">Keys</a></td>
+</tr>
+<tr>
+<td>know why a panel is empty</td>
+<td><a href="/rockbottom/troubleshooting/">Troubleshooting</a></td>
+</tr>
+</tbody>
+</table></div>
+<p>On this site, <kbd>/</kbd> searches, <kbd>t</kbd> puts it in one of rb's own themes, and <kbd>?</kbd> lists the keys.</p></article>
+<nav class="around" aria-label="Next pages"><span></span><a rel="next" href="/rockbottom/install/"><span>next</span>Installation</a></nav>
+</main>
+<aside class="toc"><p>on this page</p><ul><li class="l2"><a href="#two-faces-one-program">Two faces, one program</a></li><li class="l2"><a href="#where-to-go">Where to go</a></li></ul></aside>
+</div>
+</body>
+</html>

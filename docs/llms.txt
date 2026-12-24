@@ -1,0 +1,24 @@
+# rockbottom
+
+> rockbottom (rb) is a free system monitor for Linux, macOS and Windows that tells you in one sentence whether your computer is fine and which process is to blame if it isn't.
+
+- [What rockbottom is](https://1ay1.github.io/rockbottom/docs/index.md): A system monitor that reads the numbers for you: one sentence says whether your computer is fine and, if it isn't, what is to blame.
+- [Installation](https://1ay1.github.io/rockbottom/install/index.md): One line on Linux and macOS, one line on Windows. Run it again to update.
+- [Five minutes with rb](https://1ay1.github.io/rockbottom/start/index.md): The handful of things that cover most days.
+- [The verdict](https://1ay1.github.io/rockbottom/verdict/index.md): One sentence that says how the machine is doing, and what is behind it.
+- [The window](https://1ay1.github.io/rockbottom/window/index.md): Dials, an hour of history, apps as tiles, and a table you can act on.
+- [The terminal](https://1ay1.github.io/rockbottom/terminal/index.md): The same readings and the same verdict, in text. For ssh, servers, and anyone who lives there.
+- [Processes](https://1ay1.github.io/rockbottom/processes/index.md): Find it, see where it came from, and end, pause or slow it down.
+- [Tray and menu bar](https://1ay1.github.io/rockbottom/tray/index.md): A small live icon that stays when the window is closed, and a panel behind it.
+- [Themes and fonts](https://1ay1.github.io/rockbottom/themes/index.md): Hundreds of colour schemes, judged on your own screen's numbers instead of a sample.
+- [Keys](https://1ay1.github.io/rockbottom/keys/index.md): Everything rb does from the keyboard. In rb itself, ? shows the list.
+- [On Linux](https://1ay1.github.io/rockbottom/linux/index.md): Wayland window, tray icon, terminal. One file, from Debian 10 to today.
+- [On a Mac](https://1ay1.github.io/rockbottom/macos/index.md): A window, a live Dock icon and a menu-bar item. Close the window and only the small one is left.
+- [On Windows](https://1ay1.github.io/rockbottom/windows/index.md): The same program, in Windows' words, with an icon in the notification area.
+- [What each system can tell](https://1ay1.github.io/rockbottom/platforms/index.md): rb shows what the system reports and leaves the rest out, instead of filling it with N/A.
+- [Command line and settings](https://1ay1.github.io/rockbottom/command-line/index.md): Every option, and the file your settings are kept in.
+- [What it costs to run](https://1ay1.github.io/rockbottom/cost/index.md): A monitor that eats a core is part of the problem, so this is measured.
+- [Troubleshooting](https://1ay1.github.io/rockbottom/troubleshooting/index.md): Start with rb --doctor. It says what works, what doesn't, and why.
+- [Questions](https://1ay1.github.io/rockbottom/faq/index.md): The ones people ask first.
+- [Building from source](https://1ay1.github.io/rockbottom/build/index.md): Five commands, a recent compiler, and nothing else to install.
+- [How it works](https://1ay1.github.io/rockbottom/internals/index.md): One core that knows nothing of any system, a small part for each, and two ways to draw it.

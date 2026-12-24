@@ -1,0 +1,146 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Processes · rockbottom</title>
+<meta name="description" content="Find it, see where it came from, and end, pause or slow it down.">
+<meta name="robots" content="index, follow, max-image-preview:large">
+<link rel="canonical" href="https://1ay1.github.io/rockbottom/processes/">
+<meta name="color-scheme" content="dark light">
+<link rel="icon" href="/rockbottom/icon.svg" type="image/svg+xml">
+<link rel="preload" href="/rockbottom/fonts/mono-400.woff2" as="font" type="font/woff2" crossorigin>
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="rockbottom">
+<meta property="og:title" content="Processes · rockbottom">
+<meta property="og:description" content="Find it, see where it came from, and end, pause or slow it down.">
+<meta property="og:url" content="https://1ay1.github.io/rockbottom/processes/">
+<meta property="og:image" content="https://1ay1.github.io/rockbottom/img/share.png">
+<meta property="og:image:alt" content="rockbottom: the verdict on top, dials, the last hour, apps and processes below">
+<meta name="twitter:card" content="summary_large_image">
+<script>(function(d){try{var t=localStorage.getItem("rb-theme"),c=localStorage.getItem("rb-css");if(t)d.dataset.theme=t;if(c)d.style.cssText=c}catch(e){}d.classList.add("js")})(document.documentElement)</script>
+<link rel="stylesheet" href="/rockbottom/style.css">
+<script src="/rockbottom/app.js" defer></script>
+</head>
+<body>
+<a class="skip" href="#main">skip to the text</a>
+<header class="nav">
+  <a class="brand" href="/rockbottom/"><i>▌</i>rockbottom</a>
+  <a class="ver" href="https://github.com/1ay1/rockbottom/releases/latest">v0.8.0</a>
+  <nav aria-label="Site"><a href="/rockbottom/docs/" aria-current=page>docs</a><a href="/rockbottom/install/">install</a><a href="/rockbottom/keys/">keys</a><a href="/rockbottom/cost/">what it costs</a></nav>
+  <div class="right"><button type="button" class="js-only" data-open="search">search <kbd>/</kbd></button><a href="https://github.com/1ay1/rockbottom">github</a><button type="button" class="js-only" data-open="themes">theme <span class="swatch" aria-hidden="true"><b></b><b></b><b></b><b></b></span></button></div>
+</header>
+<div class="docs">
+<aside class="side"><nav aria-label="Documentation"><p>getting started</p><ul><li><a href="/rockbottom/docs/">Introduction</a></li><li><a href="/rockbottom/install/">Installation</a></li><li><a href="/rockbottom/start/">Five minutes</a></li></ul><p>using it</p><ul><li><a href="/rockbottom/verdict/">The verdict</a></li><li><a href="/rockbottom/window/">The window</a></li><li><a href="/rockbottom/terminal/">The terminal</a></li><li><a href="/rockbottom/processes/" aria-current=page>Processes</a></li><li><a href="/rockbottom/tray/">Tray and menu bar</a></li><li><a href="/rockbottom/themes/">Themes and fonts</a></li><li><a href="/rockbottom/keys/">Keys</a></li></ul><p>your system</p><ul><li><a href="/rockbottom/linux/">Linux</a></li><li><a href="/rockbottom/macos/">macOS</a></li><li><a href="/rockbottom/windows/">Windows</a></li><li><a href="/rockbottom/platforms/">Platforms</a></li></ul><p>reference</p><ul><li><a href="/rockbottom/command-line/">Command line</a></li><li><a href="/rockbottom/cost/">What it costs</a></li><li><a href="/rockbottom/troubleshooting/">Troubleshooting</a></li><li><a href="/rockbottom/faq/">Questions</a></li><li><a href="/rockbottom/build/">Building</a></li><li><a href="/rockbottom/internals/">How it works</a></li></ul></nav></aside>
+<main id="main">
+<details class="pages"><summary>using it · Processes</summary><nav aria-label="Documentation"><p>getting started</p><ul><li><a href="/rockbottom/docs/">Introduction</a></li><li><a href="/rockbottom/install/">Installation</a></li><li><a href="/rockbottom/start/">Five minutes</a></li></ul><p>using it</p><ul><li><a href="/rockbottom/verdict/">The verdict</a></li><li><a href="/rockbottom/window/">The window</a></li><li><a href="/rockbottom/terminal/">The terminal</a></li><li><a href="/rockbottom/processes/" aria-current=page>Processes</a></li><li><a href="/rockbottom/tray/">Tray and menu bar</a></li><li><a href="/rockbottom/themes/">Themes and fonts</a></li><li><a href="/rockbottom/keys/">Keys</a></li></ul><p>your system</p><ul><li><a href="/rockbottom/linux/">Linux</a></li><li><a href="/rockbottom/macos/">macOS</a></li><li><a href="/rockbottom/windows/">Windows</a></li><li><a href="/rockbottom/platforms/">Platforms</a></li></ul><p>reference</p><ul><li><a href="/rockbottom/command-line/">Command line</a></li><li><a href="/rockbottom/cost/">What it costs</a></li><li><a href="/rockbottom/troubleshooting/">Troubleshooting</a></li><li><a href="/rockbottom/faq/">Questions</a></li><li><a href="/rockbottom/build/">Building</a></li><li><a href="/rockbottom/internals/">How it works</a></li></ul></nav></details>
+<h1>Processes</h1>
+<p class="lead">Find it, see where it came from, and end, pause or slow it down.</p>
+<p class="meta"><button type="button" class="js-only" data-copy-page>copy page</button><a href="/rockbottom/processes/index.md">view .md</a><a href="https://github.com/1ay1/rockbottom/edit/master/site/pages/07-processes.md">edit</a></p>
+<article><figure><a class="only-dark" href="/rockbottom/img/window-processes-dark.webp"><img src="/rockbottom/img/window-processes-dark.webp" width="1280" height="800" loading="lazy" decoding="async" alt="The process table with CPU and memory columns, trends and ports"></a><a class="only-light" href="/rockbottom/img/window-processes-light.webp"><img src="/rockbottom/img/window-processes-light.webp" width="1280" height="800" loading="lazy" decoding="async" alt="The process table with CPU and memory columns, trends and ports"></a><figcaption>the table, in the window</figcaption></figure>
+<h2 id="filter"><a class="anchor" href="#filter" aria-label="Link to this section"></a>Filter</h2>
+<p><kbd>/</kbd> and type. The same language works in the window, in the terminal and as <code class="cmd">rb --filter='cpu:&gt;5'</code>.</p>
+<div class="table"><table>
+<thead>
+<tr>
+<th>Type</th>
+<th>Matches</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>chrome</code></td>
+<td>name or pid containing it</td>
+</tr>
+<tr>
+<td><code class="val">user:ana</code></td>
+<td>the owner</td>
+</tr>
+<tr>
+<td><code class="val">port:443</code></td>
+<td>a port it listens on</td>
+</tr>
+<tr>
+<td><code class="val">cpu:&gt;50</code></td>
+<td>percent of one core</td>
+</tr>
+<tr>
+<td><code class="val">mem:&gt;500m</code></td>
+<td>memory, with <code>k</code> <code>m</code> <code>g</code> <code>t</code></td>
+</tr>
+<tr>
+<td><code class="val">state:running</code></td>
+<td>also <code>sleeping</code> <code>blocked</code> <code>stopped</code> <code>zombie</code>, or the letter</td>
+</tr>
+<tr>
+<td><code class="val">cmd:--release</code></td>
+<td>the command line</td>
+</tr>
+<tr>
+<td><code class="val">pid:42</code> <code class="val">name:rust</code></td>
+<td>just that field</td>
+</tr>
+<tr>
+<td><code class="val">!helper</code></td>
+<td>not this; works before any of them</td>
+</tr>
+</tbody>
+</table></div>
+<p>Terms add up: <code>firefox cpu:&gt;10 !user:ana</code> is Firefox, over 10%, not ana's. Comparisons are <code>&gt;</code> <code>&lt;</code> <code>&gt;=</code> <code>&lt;=</code> <code>=</code>, and a bare <code class="val">cpu:20</code> means at least 20. Capitals don't matter.</p>
+<h2 id="sort"><a class="anchor" href="#sort" aria-label="Link to this section"></a>Sort</h2>
+<p><kbd>c</kbd> CPU, <kbd>m</kbd> memory, <kbd>i</kbd> disk, <kbd>n</kbd> name, <kbd>o</kbd> port, and pid (<kbd>p</kbd> in the window, <kbd>P</kbd> in the terminal). <kbd>R</kbd> turns the order around. Or click a heading.</p>
+<h2 id="pin"><a class="anchor" href="#pin" aria-label="Link to this section"></a>Pin</h2>
+<p><kbd>*</kbd> holds a process at the top while everything else re-sorts under it.</p>
+<h2 id="the-tree"><a class="anchor" href="#the-tree" aria-label="Link to this section"></a>The tree</h2>
+<p><kbd>t</kbd> shows who started what. In the window each line is as thick and bright as the CPU used by everything that hangs from it, so the brightest line leads to the busiest process however deep it is. BRANCH adds up a process and all below it.</p>
+<figure><a class="only-dark" href="/rockbottom/img/window-tree-dark.webp"><img src="/rockbottom/img/window-tree-dark.webp" width="1280" height="800" loading="lazy" decoding="async" alt="The process tree in the window"></a><a class="only-light" href="/rockbottom/img/window-tree-light.webp"><img src="/rockbottom/img/window-tree-light.webp" width="1280" height="800" loading="lazy" decoding="async" alt="The process tree in the window"></a><figcaption>follow the brightest line</figcaption></figure>
+<p><kbd>←</kbd> and <kbd>→</kbd> fold, unfold and walk. <kbd>-</kbd> folds the quiet branches and <kbd>+</kbd> opens everything (in the terminal, <kbd>=</kbd> and <kbd>+</kbd>). With a filter, parents that don't match stay as dimmed context.</p>
+<h2 id="end"><a class="anchor" href="#end" aria-label="Link to this section"></a>End</h2>
+<div class="table"><table>
+<thead>
+<tr>
+<th></th>
+<th>In rb</th>
+<th>On Linux and macOS</th>
+<th>On Windows</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><kbd>x</kbd></td>
+<td>ask it to finish</td>
+<td>SIGTERM</td>
+<td>close its windows</td>
+</tr>
+<tr>
+<td><kbd>K</kbd></td>
+<td>don't ask</td>
+<td>SIGKILL</td>
+<td>End task</td>
+</tr>
+<tr>
+<td><kbd>X</kbd></td>
+<td>all of that name</td>
+<td>SIGTERM</td>
+<td>close them all</td>
+</tr>
+</tbody>
+</table></div>
+<p>Ending always asks you first. The window's question lists what goes and how much memory that is, and warns when it would take your session or the system down. If a process ignores being asked, rb says so a few seconds later and offers to force it.</p>
+<figure><a class="only-dark" href="/rockbottom/img/window-ask-dark.webp"><img src="/rockbottom/img/window-ask-dark.webp" width="1280" height="800" loading="lazy" decoding="async" alt="The question before ending a process: what goes, and what it frees"></a><a class="only-light" href="/rockbottom/img/window-ask-light.webp"><img src="/rockbottom/img/window-ask-light.webp" width="1280" height="800" loading="lazy" decoding="async" alt="The question before ending a process: what goes, and what it frees"></a><figcaption>it asks first</figcaption></figure>
+<p>In the window the buttons can act on just that process, on it and its children, on all of its name, or on the whole app.</p>
+<h2 id="pause-slow-down-signal"><a class="anchor" href="#pause-slow-down-signal" aria-label="Link to this section"></a>Pause, slow down, signal</h2>
+<ul>
+<li><strong>Pause</strong>: <kbd>z</kbd> in the window freezes a process where it stands, and again lets it go on. In the terminal, send STOP and CONT from <kbd>l</kbd>.</li>
+<li><strong>Priority</strong>: <kbd>r</kbd> makes it give way to others, or the reverse. Raising priority needs administrator rights on Linux and macOS.</li>
+<li><strong>Any signal</strong>: <kbd>l</kbd> in the terminal, <strong>Control</strong> in a process's window.</li>
+</ul>
+<h2 id="several-at-once"><a class="anchor" href="#several-at-once" aria-label="Link to this section"></a>Several at once</h2>
+<p>In the window, tick the rows: <kbd>Ctrl</kbd>-click (<kbd>⌘</kbd> on a Mac) adds one, <kbd>Shift</kbd>-click a range, and <kbd>Shift</kbd> with the arrows does it without the mouse.</p>
+<figure><a class="only-dark" href="/rockbottom/img/window-several-dark.webp"><img src="/rockbottom/img/window-several-dark.webp" width="1280" height="800" loading="lazy" decoding="async" alt="Several processes ticked, with a bar of what can be done to them"></a><a class="only-light" href="/rockbottom/img/window-several-light.webp"><img src="/rockbottom/img/window-several-light.webp" width="1280" height="800" loading="lazy" decoding="async" alt="Several processes ticked, with a bar of what can be done to them"></a><figcaption>several</figcaption></figure></article>
+<nav class="around" aria-label="Next pages"><a rel="prev" href="/rockbottom/terminal/"><span>previous</span>The terminal</a><a rel="next" href="/rockbottom/tray/"><span>next</span>Tray and menu bar</a></nav>
+</main>
+<aside class="toc"><p>on this page</p><ul><li class="l2"><a href="#filter">Filter</a></li><li class="l2"><a href="#sort">Sort</a></li><li class="l2"><a href="#pin">Pin</a></li><li class="l2"><a href="#the-tree">The tree</a></li><li class="l2"><a href="#end">End</a></li><li class="l2"><a href="#pause-slow-down-signal">Pause, slow down, signal</a></li><li class="l2"><a href="#several-at-once">Several at once</a></li></ul></aside>
+</div>
+</body>
+</html>

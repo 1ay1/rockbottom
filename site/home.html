@@ -1,0 +1,73 @@
+<main id="main" class="home">
+<h1>A system monitor that reads the numbers for you.</h1>
+<p class="sub">One sentence says whether your computer is fine and, if it isn't, which process is to blame.<br>In a window or in the terminal, on Linux, macOS and Windows.</p>
+
+<fieldset class="tabs" aria-label="What it looks like">
+<input type="radio" name="face" id="face-window" checked><label for="face-window">window</label>
+<input type="radio" name="face" id="face-terminal"><label for="face-terminal">terminal</label>
+<input type="radio" name="face" id="face-tree"><label for="face-tree">process tree</label>
+<div class="tab">{shot:window-overview|rockbottom's window: a verdict on top, dials for CPU, memory, disk and GPU, the last hour, apps as tiles and the busiest processes|the real program on a staged machine: the apps and the last hour are made up, the readings aren't}</div>
+<div class="tab">{shot:term-main|rockbottom in a terminal: the verdict, CPU, memory, network and disk panels, and the process list|the same thing over ssh}</div>
+<div class="tab">{shot:window-tree|The process tree: bright lines lead from cargo to the rustc processes using the CPU|who started what: the brightest line leads to whatever is busy}</div>
+</fieldset>
+
+<div class="labelled" id="install">
+<div class="label">install</div>
+<fieldset class="tabs" aria-label="Your system">
+<input type="radio" name="os" id="os-unix" checked><label for="os-unix">Linux, macOS</label>
+<input type="radio" name="os" id="os-windows" data-os="windows"><label for="os-windows">Windows</label>
+<div class="tab"><div class="code"><pre><code><span class="cmd">curl -fsSL https://raw.githubusercontent.com/1ay1/rockbottom/master/install.sh | sh</span></code></pre></div></div>
+<div class="tab"><div class="code" data-lang="powershell"><pre><code><span class="cmd">irm https://github.com/1ay1/rockbottom/releases/latest/download/install.ps1 | iex</span></code></pre></div></div>
+</fieldset>
+<div></div>
+<p class="note">then <b>rb</b> · one file, no dependencies, no admin rights · same line updates it · <a href="/install/">details</a><!--next--><br>v{{version}} is the terminal version, plus the tray icon on Windows. The window comes next; <a href="/build/">build it</a> to have it now<!--/next--></p>
+</div>
+
+<h2 id="verdict">It tells you</h2>
+<ul class="said">
+<li><b class="calm">● calm</b><div>All calm — nothing is straining this machine</div></li>
+<li><b class="busy">◆ busy</b><div>Single-threaded bottleneck — one core pinned<span>rustc (pid 42) is maxing one core while the machine averages 41%</span></div></li>
+<li><b class="stressed">▲ stressed</b><div>Memory pressure — actively swapping<span>paging 384K/s; available RAM down to 12G</span></div></li>
+<li><b class="critical">× critical</b><div>The machine is thrashing — RAM is overcommitted<span>paging 108M/s to swap; rust-analyzer (pid 33) holds 902M</span></div></li>
+</ul>
+<p>It also notices leaks, throttling, tired SSDs, slow disks and dropped packets. <a href="/verdict/">Everything it looks for</a>.</p>
+
+<h2 id="panes">You ask</h2>
+<dl class="asks">
+<dt>Why is it slow?</dt><dd>read <a href="/verdict/">the top line</a></dd>
+<dt>What is on port 8080?</dt><dd><kbd>/</kbd> then <a href="/processes/#filter">port:8080</a></dd>
+<dt>What was that spike ten minutes ago?</dt><dd>point at it in <a href="/window/#what-happened-ten-minutes-ago">the last hour</a></dd>
+<dt>Who started all these?</dt><dd><kbd>t</kbd> for <a href="/processes/#the-tree">the tree</a></dd>
+<dt>How do I stop it?</dt><dd><kbd>x</kbd> asks it to finish, <kbd>K</kbd> doesn't; <a href="/processes/#end">rb asks you first</a></dd>
+<dt>Is the GPU doing anything?</dt><dd><kbd>4</kbd> in <a href="/terminal/#4-gpu">the terminal</a>, Graphics in the window</dd>
+<dt>Who is using this server?</dt><dd><kbd>7</kbd>, <a href="/terminal/#7-users">CPU, memory and disk for each person</a></dd>
+<dt>What is draining my battery?</dt><dd>the <a href="/tray/#macos">menu bar</a> on a Mac names the apps</dd>
+</dl>
+
+<h2 id="cost">Cheap to leave running</h2>
+<p class="bars-title">CPU, of one core · lower is better</p>
+<dl class="bars">
+<dt class="us">rb</dt><dd class="us" style="--w:14.8%">0.9%</dd>
+<dt>top</dt><dd style="--w:18%">1.1%</dd>
+<dt>btop</dt><dd style="--w:24.6%">1.5%</dd>
+<dt>htop</dt><dd style="--w:100%">6.1%</dd>
+</dl>
+<p class="bars-title">memory · lower is better</p>
+<dl class="bars">
+<dt>top</dt><dd style="--w:17.6%">6 MB</dd>
+<dt class="us">rb</dt><dd class="us" style="--w:26.5%">9 MB</dd>
+<dt>htop</dt><dd style="--w:26.5%">9 MB</dd>
+<dt>btop</dt><dd style="--w:100%">34 MB</dd>
+</dl>
+<p class="note">together on one Linux machine, 540 processes, once a second<!--next--> · current source, not v{{version}}<!--/next--> · <a href="/cost/">how it was measured</a></p>
+
+<h2 id="windows">At home where you are</h2>
+<ul class="said">
+<li><a href="/linux/">Linux</a><div>Wayland and Vulkan, or neither; a tray icon; pressure, throttling and clocks from the kernel</div></li>
+<li><a href="/macos/">macOS</a><div>a menu-bar item, a live Dock icon, P and E cores told apart</div></li>
+<li><a href="/windows/">Windows</a><div>a live icon in the notification area, and Task Manager's own words: End task, page file, handles</div></li>
+</ul>
+
+<nav class="foot" aria-label="More"><a href="/docs/">docs</a><a href="/start/">five minutes with rb</a><a href="/keys/">keys</a><a href="/themes/">616 themes</a><a href="/faq/" id="faq">questions</a><a href="/build/" id="build">build it</a><a href="https://github.com/1ay1/rockbottom">github</a><a href="https://github.com/1ay1/rockbottom/issues">issues</a></nav>
+<p>MIT · no telemetry · <a href="https://github.com/1ay1/maya">maya</a> draws the terminal, <a href="https://github.com/1ay1/mayag">mayag</a> the window</p>
+</main>

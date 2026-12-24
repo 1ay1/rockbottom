@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>On Linux · rockbottom</title>
+<meta name="description" content="Wayland window, tray icon, terminal. One file, from Debian 10 to today.">
+<meta name="robots" content="index, follow, max-image-preview:large">
+<link rel="canonical" href="https://1ay1.github.io/rockbottom/linux/">
+<meta name="color-scheme" content="dark light">
+<link rel="icon" href="/rockbottom/icon.svg" type="image/svg+xml">
+<link rel="preload" href="/rockbottom/fonts/mono-400.woff2" as="font" type="font/woff2" crossorigin>
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="rockbottom">
+<meta property="og:title" content="On Linux · rockbottom">
+<meta property="og:description" content="Wayland window, tray icon, terminal. One file, from Debian 10 to today.">
+<meta property="og:url" content="https://1ay1.github.io/rockbottom/linux/">
+<meta property="og:image" content="https://1ay1.github.io/rockbottom/img/share.png">
+<meta property="og:image:alt" content="rockbottom: the verdict on top, dials, the last hour, apps and processes below">
+<meta name="twitter:card" content="summary_large_image">
+<script>(function(d){try{var t=localStorage.getItem("rb-theme"),c=localStorage.getItem("rb-css");if(t)d.dataset.theme=t;if(c)d.style.cssText=c}catch(e){}d.classList.add("js")})(document.documentElement)</script>
+<link rel="stylesheet" href="/rockbottom/style.css">
+<script src="/rockbottom/app.js" defer></script>
+</head>
+<body>
+<a class="skip" href="#main">skip to the text</a>
+<header class="nav">
+  <a class="brand" href="/rockbottom/"><i>▌</i>rockbottom</a>
+  <a class="ver" href="https://github.com/1ay1/rockbottom/releases/latest">v0.8.0</a>
+  <nav aria-label="Site"><a href="/rockbottom/docs/" aria-current=page>docs</a><a href="/rockbottom/install/">install</a><a href="/rockbottom/keys/">keys</a><a href="/rockbottom/cost/">what it costs</a></nav>
+  <div class="right"><button type="button" class="js-only" data-open="search">search <kbd>/</kbd></button><a href="https://github.com/1ay1/rockbottom">github</a><button type="button" class="js-only" data-open="themes">theme <span class="swatch" aria-hidden="true"><b></b><b></b><b></b><b></b></span></button></div>
+</header>
+<div class="docs">
+<aside class="side"><nav aria-label="Documentation"><p>getting started</p><ul><li><a href="/rockbottom/docs/">Introduction</a></li><li><a href="/rockbottom/install/">Installation</a></li><li><a href="/rockbottom/start/">Five minutes</a></li></ul><p>using it</p><ul><li><a href="/rockbottom/verdict/">The verdict</a></li><li><a href="/rockbottom/window/">The window</a></li><li><a href="/rockbottom/terminal/">The terminal</a></li><li><a href="/rockbottom/processes/">Processes</a></li><li><a href="/rockbottom/tray/">Tray and menu bar</a></li><li><a href="/rockbottom/themes/">Themes and fonts</a></li><li><a href="/rockbottom/keys/">Keys</a></li></ul><p>your system</p><ul><li><a href="/rockbottom/linux/" aria-current=page>Linux</a></li><li><a href="/rockbottom/macos/">macOS</a></li><li><a href="/rockbottom/windows/">Windows</a></li><li><a href="/rockbottom/platforms/">Platforms</a></li></ul><p>reference</p><ul><li><a href="/rockbottom/command-line/">Command line</a></li><li><a href="/rockbottom/cost/">What it costs</a></li><li><a href="/rockbottom/troubleshooting/">Troubleshooting</a></li><li><a href="/rockbottom/faq/">Questions</a></li><li><a href="/rockbottom/build/">Building</a></li><li><a href="/rockbottom/internals/">How it works</a></li></ul></nav></aside>
+<main id="main">
+<details class="pages"><summary>your system · Linux</summary><nav aria-label="Documentation"><p>getting started</p><ul><li><a href="/rockbottom/docs/">Introduction</a></li><li><a href="/rockbottom/install/">Installation</a></li><li><a href="/rockbottom/start/">Five minutes</a></li></ul><p>using it</p><ul><li><a href="/rockbottom/verdict/">The verdict</a></li><li><a href="/rockbottom/window/">The window</a></li><li><a href="/rockbottom/terminal/">The terminal</a></li><li><a href="/rockbottom/processes/">Processes</a></li><li><a href="/rockbottom/tray/">Tray and menu bar</a></li><li><a href="/rockbottom/themes/">Themes and fonts</a></li><li><a href="/rockbottom/keys/">Keys</a></li></ul><p>your system</p><ul><li><a href="/rockbottom/linux/" aria-current=page>Linux</a></li><li><a href="/rockbottom/macos/">macOS</a></li><li><a href="/rockbottom/windows/">Windows</a></li><li><a href="/rockbottom/platforms/">Platforms</a></li></ul><p>reference</p><ul><li><a href="/rockbottom/command-line/">Command line</a></li><li><a href="/rockbottom/cost/">What it costs</a></li><li><a href="/rockbottom/troubleshooting/">Troubleshooting</a></li><li><a href="/rockbottom/faq/">Questions</a></li><li><a href="/rockbottom/build/">Building</a></li><li><a href="/rockbottom/internals/">How it works</a></li></ul></nav></details>
+<h1>On Linux</h1>
+<p class="lead">Wayland window, tray icon, terminal. One file, from Debian 10 to today.</p>
+<p class="meta"><button type="button" class="js-only" data-copy-page>copy page</button><a href="/rockbottom/linux/index.md">view .md</a><a href="https://github.com/1ay1/rockbottom/edit/master/site/pages/11-linux.md">edit</a></p>
+<article><p class="hung next"><span class="tag">next</span>The window, the tray icon and <code class="env">--install-app</code> come with the next release. 0.8.0 is the terminal version.</p>
+<h2 id="the-window"><a class="anchor" href="#the-window" aria-label="Link to this section"></a>The window</h2>
+<p>It needs Wayland. It draws with Vulkan, and on the CPU where there is none. Both are looked for when the window opens, so the same binary runs on a server without either, as the terminal version. Under X11 alone, you get the terminal version too.</p>
+<ul>
+<li><strong>Add it to your applications menu</strong> with <code class="cmd">rb --install-app</code>.</li>
+<li><strong>One window.</strong> <code class="cmd">rb</code> again goes to the one that's open. Whether it may come to the front by itself is your compositor's decision.</li>
+<li><strong>Window rules</strong> match the app id <code>rockbottom</code>.</li>
+<li>Where the desktop draws no title bar, as GNOME, rb has its own: drag the top strip, double-click it to fill the screen, resize by the edges.</li>
+<li>Your desktop's light or dark mode and its reduced motion are followed.</li>
+</ul>
+<h2 id="the-tray"><a class="anchor" href="#the-tray" aria-label="Link to this section"></a>The tray</h2>
+<p>KDE and most bars show it as it is; GNOME needs the AppIndicator extension. <a href="/rockbottom/tray/#linux">All about it</a>.</p>
+<h2 id="what-needs-root"><a class="anchor" href="#what-needs-root" aria-label="Link to this section"></a>What needs root</h2>
+<p>rb runs as you. Some things the kernel keeps from you:</p>
+<ul>
+<li>the disk use, open files and ports of <strong>other people's processes</strong></li>
+<li><strong>SSD health</strong>, on most systems</li>
+<li>ending or slowing processes that <strong>aren't yours</strong></li>
+</ul>
+<p><code>sudo rb --tui</code> shows them.</p>
+<h2 id="laptops-and-throttling"><a class="anchor" href="#laptops-and-throttling" aria-label="Link to this section"></a>Laptops and throttling</h2>
+<p>rb reads the kernel's throttle counters and the clock limit in force, so a laptop that slows down at 70 °C is called out even though 70 doesn't look hot.</p>
+<h2 id="phones"><a class="anchor" href="#phones" aria-label="Link to this section"></a>Phones</h2>
+<p>On Android, in Termux, the terminal version uses Termux:API for the battery and Wi-Fi if you have it.</p></article>
+<nav class="around" aria-label="Next pages"><a rel="prev" href="/rockbottom/keys/"><span>previous</span>Keys</a><a rel="next" href="/rockbottom/macos/"><span>next</span>On a Mac</a></nav>
+</main>
+<aside class="toc"><p>on this page</p><ul><li class="l2"><a href="#the-window">The window</a></li><li class="l2"><a href="#the-tray">The tray</a></li><li class="l2"><a href="#what-needs-root">What needs root</a></li><li class="l2"><a href="#laptops-and-throttling">Laptops and throttling</a></li><li class="l2"><a href="#phones">Phones</a></li></ul></aside>
+</div>
+</body>
+</html>

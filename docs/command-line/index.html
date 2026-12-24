@@ -1,0 +1,132 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Command line and settings · rockbottom</title>
+<meta name="description" content="Every option, and the file your settings are kept in.">
+<meta name="robots" content="index, follow, max-image-preview:large">
+<link rel="canonical" href="https://1ay1.github.io/rockbottom/command-line/">
+<meta name="color-scheme" content="dark light">
+<link rel="icon" href="/rockbottom/icon.svg" type="image/svg+xml">
+<link rel="preload" href="/rockbottom/fonts/mono-400.woff2" as="font" type="font/woff2" crossorigin>
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="rockbottom">
+<meta property="og:title" content="Command line and settings · rockbottom">
+<meta property="og:description" content="Every option, and the file your settings are kept in.">
+<meta property="og:url" content="https://1ay1.github.io/rockbottom/command-line/">
+<meta property="og:image" content="https://1ay1.github.io/rockbottom/img/share.png">
+<meta property="og:image:alt" content="rockbottom: the verdict on top, dials, the last hour, apps and processes below">
+<meta name="twitter:card" content="summary_large_image">
+<script>(function(d){try{var t=localStorage.getItem("rb-theme"),c=localStorage.getItem("rb-css");if(t)d.dataset.theme=t;if(c)d.style.cssText=c}catch(e){}d.classList.add("js")})(document.documentElement)</script>
+<link rel="stylesheet" href="/rockbottom/style.css">
+<script src="/rockbottom/app.js" defer></script>
+</head>
+<body>
+<a class="skip" href="#main">skip to the text</a>
+<header class="nav">
+  <a class="brand" href="/rockbottom/"><i>▌</i>rockbottom</a>
+  <a class="ver" href="https://github.com/1ay1/rockbottom/releases/latest">v0.8.0</a>
+  <nav aria-label="Site"><a href="/rockbottom/docs/" aria-current=page>docs</a><a href="/rockbottom/install/">install</a><a href="/rockbottom/keys/">keys</a><a href="/rockbottom/cost/">what it costs</a></nav>
+  <div class="right"><button type="button" class="js-only" data-open="search">search <kbd>/</kbd></button><a href="https://github.com/1ay1/rockbottom">github</a><button type="button" class="js-only" data-open="themes">theme <span class="swatch" aria-hidden="true"><b></b><b></b><b></b><b></b></span></button></div>
+</header>
+<div class="docs">
+<aside class="side"><nav aria-label="Documentation"><p>getting started</p><ul><li><a href="/rockbottom/docs/">Introduction</a></li><li><a href="/rockbottom/install/">Installation</a></li><li><a href="/rockbottom/start/">Five minutes</a></li></ul><p>using it</p><ul><li><a href="/rockbottom/verdict/">The verdict</a></li><li><a href="/rockbottom/window/">The window</a></li><li><a href="/rockbottom/terminal/">The terminal</a></li><li><a href="/rockbottom/processes/">Processes</a></li><li><a href="/rockbottom/tray/">Tray and menu bar</a></li><li><a href="/rockbottom/themes/">Themes and fonts</a></li><li><a href="/rockbottom/keys/">Keys</a></li></ul><p>your system</p><ul><li><a href="/rockbottom/linux/">Linux</a></li><li><a href="/rockbottom/macos/">macOS</a></li><li><a href="/rockbottom/windows/">Windows</a></li><li><a href="/rockbottom/platforms/">Platforms</a></li></ul><p>reference</p><ul><li><a href="/rockbottom/command-line/" aria-current=page>Command line</a></li><li><a href="/rockbottom/cost/">What it costs</a></li><li><a href="/rockbottom/troubleshooting/">Troubleshooting</a></li><li><a href="/rockbottom/faq/">Questions</a></li><li><a href="/rockbottom/build/">Building</a></li><li><a href="/rockbottom/internals/">How it works</a></li></ul></nav></aside>
+<main id="main">
+<details class="pages"><summary>reference · Command line</summary><nav aria-label="Documentation"><p>getting started</p><ul><li><a href="/rockbottom/docs/">Introduction</a></li><li><a href="/rockbottom/install/">Installation</a></li><li><a href="/rockbottom/start/">Five minutes</a></li></ul><p>using it</p><ul><li><a href="/rockbottom/verdict/">The verdict</a></li><li><a href="/rockbottom/window/">The window</a></li><li><a href="/rockbottom/terminal/">The terminal</a></li><li><a href="/rockbottom/processes/">Processes</a></li><li><a href="/rockbottom/tray/">Tray and menu bar</a></li><li><a href="/rockbottom/themes/">Themes and fonts</a></li><li><a href="/rockbottom/keys/">Keys</a></li></ul><p>your system</p><ul><li><a href="/rockbottom/linux/">Linux</a></li><li><a href="/rockbottom/macos/">macOS</a></li><li><a href="/rockbottom/windows/">Windows</a></li><li><a href="/rockbottom/platforms/">Platforms</a></li></ul><p>reference</p><ul><li><a href="/rockbottom/command-line/" aria-current=page>Command line</a></li><li><a href="/rockbottom/cost/">What it costs</a></li><li><a href="/rockbottom/troubleshooting/">Troubleshooting</a></li><li><a href="/rockbottom/faq/">Questions</a></li><li><a href="/rockbottom/build/">Building</a></li><li><a href="/rockbottom/internals/">How it works</a></li></ul></nav></details>
+<h1>Command line and settings</h1>
+<p class="lead">Every option, and the file your settings are kept in.</p>
+<p class="meta"><button type="button" class="js-only" data-copy-page>copy page</button><a href="/rockbottom/command-line/index.md">view .md</a><a href="https://github.com/1ay1/rockbottom/edit/master/site/pages/15-command-line.md">edit</a></p>
+<article><h2 id="everyday"><a class="anchor" href="#everyday" aria-label="Link to this section"></a>Everyday</h2>
+<div class="code" data-lang="sh"><pre><code><span class="cmd">rb<span class="c">                          # open it</span></span>
+<span class="cmd">rb --filter='port:3000'<span class="c">     # already filtered</span></span>
+<span class="cmd">rb --sort=mem --tree<span class="c">        # as a tree, by memory</span></span>
+<span class="cmd">rb --show=network<span class="c">           # the window, on a page</span></span>
+<span class="cmd">rb --theme=gruvbox<span class="c">          # in another theme, this once</span></span>
+<span class="cmd">rb --refresh=2000<span class="c">           # sample every two seconds</span></span></code></pre></div>
+
+<h2 id="all-of-it"><a class="anchor" href="#all-of-it" aria-label="Link to this section"></a>All of it</h2>
+<p>This is <code class="cmd">rb --help</code> of the current source, run when this page was built, on Linux:</p>
+<div class="code"><span class="from">rb --help</span><pre><code>rockbottom — a calmer system monitor
+
+usage: rb [options]
+
+  (nothing)         open the window, with an icon in the menu bar or tray
+                    that stays when it is closed; without a screen (ssh,
+                    a console), the terminal version
+  --tui             the terminal version, right here
+  --install-app     add Rockbottom to your applications menu
+
+both:
+  --sort=KEY        cpu|mem|io|pid|name|port   (default: cpu)
+  --tree            open in the flow-tree view
+  --filter=QUERY    startup filter, e.g. --filter=&#x27;cpu:&gt;5&#x27;
+  --theme=NAME      color theme, 616 from maya&#x27;s registry (native,
+                    Catppuccin Mocha, Gruvbox Dark, TokyoNight, Nord,
+                    Dracula, …). Matched loosely: --theme=cmocha works.
+  --themes          list every theme name, one per line
+  --refresh=MS      time between samples, 250 to 5000 (default: 1000)
+
+the window:
+  --show=PLACE      open on overview, cpu, memory, …, about or pid:N
+  --zoom N          text size, 0.8 to 1.8
+  --font=NAME       an installed font to show it in, e.g. --font=Inter
+  --png DIR         draw every page to DIR and exit
+
+the terminal version:
+  --flat            open in the flat list view (default)
+  --no-config       ignore ~/.config/rockbottom/config this run
+
+print something and leave:
+  --topology        print the detected CPU topology and exit
+  --bench           time the sampler and exit (no UI)
+  --selfcheck       verify the sampler produces sane data, then exit
+  --doctor          report every collector&#x27;s status (and why one is
+                    empty), then exit — include this in bug reports
+  --tray            only the tray icon: live CPU, and a menu with the
+                    verdict, the levels and the top apps
+  --tray-panel      the panel a click on that icon opens: verdict, levels,
+                    last hour, top apps; again closes it (for a key binding)
+  -h, --help        show this help and exit
+  -v, --version     show version and exit
+
+in-app: ? for the full key reference. state persists between runs.
+</code></pre></div>
+
+<p class="hung next"><span class="tag">next</span>0.8.0 doesn't know the options of the window and <code class="env">--tui</code>, and has <code class="env">--tray</code> on Windows only.</p>
+<h2 id="in-scripts"><a class="anchor" href="#in-scripts" aria-label="Link to this section"></a>In scripts</h2>
+<p><code class="env">--selfcheck</code> runs the real collectors, checks that what they say is sane, and exits with an error if not. <code class="env">--doctor</code> always exits with 0. An option rb doesn't understand exits with an error, and <code class="env">--help</code> doesn't.</p>
+<h2 id="settings"><a class="anchor" href="#settings" aria-label="Link to this section"></a>Settings</h2>
+<p>rb remembers how you left it, in a plain text file you can edit while it isn't running:</p>
+<div class="table"><table>
+<thead>
+<tr>
+<th></th>
+<th></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Linux, macOS</td>
+<td><code class="path">~/.config/rockbottom/config</code>, or under <code>$XDG_CONFIG_HOME</code></td>
+</tr>
+<tr>
+<td>Windows</td>
+<td><code class="path">%APPDATA%\rockbottom\config</code></td>
+</tr>
+</tbody>
+</table></div>
+<div class="code" data-lang="config"><pre><code><span class="">sort=cpu<span class="c">            # cpu mem io pid name port</span></span>
+<span class="">sort_desc=1<span class="c">         # biggest first</span></span>
+<span class="">tree=0<span class="c">              # 1 for the tree</span></span>
+<span class="">refresh_ms=1000<span class="c">     # 250 to 5000</span></span>
+<span class="">filter=<span class="c">             # one to start with</span></span>
+<span class="">theme=native</span></code></pre></div>
+
+<p>An option on the command line wins over the file, for that run. The window keeps its own theme, text size, refresh and fonts beside it, in <code>gui-theme</code>. <code class="cmd">rb --no-config</code> leaves the terminal version's file unread and unwritten; to start over, delete the directory.</p></article>
+<nav class="around" aria-label="Next pages"><a rel="prev" href="/rockbottom/platforms/"><span>previous</span>What each system can tell</a><a rel="next" href="/rockbottom/cost/"><span>next</span>What it costs to run</a></nav>
+</main>
+<aside class="toc"><p>on this page</p><ul><li class="l2"><a href="#everyday">Everyday</a></li><li class="l2"><a href="#all-of-it">All of it</a></li><li class="l2"><a href="#in-scripts">In scripts</a></li><li class="l2"><a href="#settings">Settings</a></li></ul></aside>
+</div>
+</body>
+</html>

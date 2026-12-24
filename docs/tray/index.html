@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tray and menu bar · rockbottom</title>
+<meta name="description" content="A small live icon that stays when the window is closed, and a panel behind it.">
+<meta name="robots" content="index, follow, max-image-preview:large">
+<link rel="canonical" href="https://1ay1.github.io/rockbottom/tray/">
+<meta name="color-scheme" content="dark light">
+<link rel="icon" href="/rockbottom/icon.svg" type="image/svg+xml">
+<link rel="preload" href="/rockbottom/fonts/mono-400.woff2" as="font" type="font/woff2" crossorigin>
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="rockbottom">
+<meta property="og:title" content="Tray and menu bar · rockbottom">
+<meta property="og:description" content="A small live icon that stays when the window is closed, and a panel behind it.">
+<meta property="og:url" content="https://1ay1.github.io/rockbottom/tray/">
+<meta property="og:image" content="https://1ay1.github.io/rockbottom/img/share.png">
+<meta property="og:image:alt" content="rockbottom: the verdict on top, dials, the last hour, apps and processes below">
+<meta name="twitter:card" content="summary_large_image">
+<script>(function(d){try{var t=localStorage.getItem("rb-theme"),c=localStorage.getItem("rb-css");if(t)d.dataset.theme=t;if(c)d.style.cssText=c}catch(e){}d.classList.add("js")})(document.documentElement)</script>
+<link rel="stylesheet" href="/rockbottom/style.css">
+<script src="/rockbottom/app.js" defer></script>
+</head>
+<body>
+<a class="skip" href="#main">skip to the text</a>
+<header class="nav">
+  <a class="brand" href="/rockbottom/"><i>▌</i>rockbottom</a>
+  <a class="ver" href="https://github.com/1ay1/rockbottom/releases/latest">v0.8.0</a>
+  <nav aria-label="Site"><a href="/rockbottom/docs/" aria-current=page>docs</a><a href="/rockbottom/install/">install</a><a href="/rockbottom/keys/">keys</a><a href="/rockbottom/cost/">what it costs</a></nav>
+  <div class="right"><button type="button" class="js-only" data-open="search">search <kbd>/</kbd></button><a href="https://github.com/1ay1/rockbottom">github</a><button type="button" class="js-only" data-open="themes">theme <span class="swatch" aria-hidden="true"><b></b><b></b><b></b><b></b></span></button></div>
+</header>
+<div class="docs">
+<aside class="side"><nav aria-label="Documentation"><p>getting started</p><ul><li><a href="/rockbottom/docs/">Introduction</a></li><li><a href="/rockbottom/install/">Installation</a></li><li><a href="/rockbottom/start/">Five minutes</a></li></ul><p>using it</p><ul><li><a href="/rockbottom/verdict/">The verdict</a></li><li><a href="/rockbottom/window/">The window</a></li><li><a href="/rockbottom/terminal/">The terminal</a></li><li><a href="/rockbottom/processes/">Processes</a></li><li><a href="/rockbottom/tray/" aria-current=page>Tray and menu bar</a></li><li><a href="/rockbottom/themes/">Themes and fonts</a></li><li><a href="/rockbottom/keys/">Keys</a></li></ul><p>your system</p><ul><li><a href="/rockbottom/linux/">Linux</a></li><li><a href="/rockbottom/macos/">macOS</a></li><li><a href="/rockbottom/windows/">Windows</a></li><li><a href="/rockbottom/platforms/">Platforms</a></li></ul><p>reference</p><ul><li><a href="/rockbottom/command-line/">Command line</a></li><li><a href="/rockbottom/cost/">What it costs</a></li><li><a href="/rockbottom/troubleshooting/">Troubleshooting</a></li><li><a href="/rockbottom/faq/">Questions</a></li><li><a href="/rockbottom/build/">Building</a></li><li><a href="/rockbottom/internals/">How it works</a></li></ul></nav></aside>
+<main id="main">
+<details class="pages"><summary>using it · Tray and menu bar</summary><nav aria-label="Documentation"><p>getting started</p><ul><li><a href="/rockbottom/docs/">Introduction</a></li><li><a href="/rockbottom/install/">Installation</a></li><li><a href="/rockbottom/start/">Five minutes</a></li></ul><p>using it</p><ul><li><a href="/rockbottom/verdict/">The verdict</a></li><li><a href="/rockbottom/window/">The window</a></li><li><a href="/rockbottom/terminal/">The terminal</a></li><li><a href="/rockbottom/processes/">Processes</a></li><li><a href="/rockbottom/tray/" aria-current=page>Tray and menu bar</a></li><li><a href="/rockbottom/themes/">Themes and fonts</a></li><li><a href="/rockbottom/keys/">Keys</a></li></ul><p>your system</p><ul><li><a href="/rockbottom/linux/">Linux</a></li><li><a href="/rockbottom/macos/">macOS</a></li><li><a href="/rockbottom/windows/">Windows</a></li><li><a href="/rockbottom/platforms/">Platforms</a></li></ul><p>reference</p><ul><li><a href="/rockbottom/command-line/">Command line</a></li><li><a href="/rockbottom/cost/">What it costs</a></li><li><a href="/rockbottom/troubleshooting/">Troubleshooting</a></li><li><a href="/rockbottom/faq/">Questions</a></li><li><a href="/rockbottom/build/">Building</a></li><li><a href="/rockbottom/internals/">How it works</a></li></ul></nav></details>
+<h1>Tray and menu bar</h1>
+<p class="lead">A small live icon that stays when the window is closed, and a panel behind it.</p>
+<p class="meta"><button type="button" class="js-only" data-copy-page>copy page</button><a href="/rockbottom/tray/index.md">view .md</a><a href="https://github.com/1ay1/rockbottom/edit/master/site/pages/08-tray.md">edit</a></p>
+<article><p class="hung next"><span class="tag">next</span>The Linux tray and the Mac's menu-bar item come with the next release. The Windows icon is in 0.8.0; there a click opens the terminal version.</p>
+<figure class="narrow"><a class="only-dark" href="/rockbottom/img/window-panel-dark.webp"><img src="/rockbottom/img/window-panel-dark.webp" width="404" height="713" loading="lazy" decoding="async" alt="The panel: verdict, four dials, the last hour, network, and the top apps"></a><a class="only-light" href="/rockbottom/img/window-panel-light.webp"><img src="/rockbottom/img/window-panel-light.webp" width="404" height="713" loading="lazy" decoding="async" alt="The panel: verdict, four dials, the last hour, network, and the top apps"></a><figcaption>the panel on Linux, a click on the icon away</figcaption></figure>
+<p>It starts with the window and stays when you close it. <code class="cmd">rb --tray</code> starts it alone, and <strong>Start at Login</strong> (<strong>Start with Windows</strong>) in its menu does that for you. The icon shows the last seconds of CPU and only changes colour when the verdict says something is wrong. It never sends notifications.</p>
+<h2 id="the-panel-on-linux-and-macos"><a class="anchor" href="#the-panel-on-linux-and-macos" aria-label="Link to this section"></a>The panel, on Linux and macOS</h2>
+<p>Click the icon. The verdict, dials, the last minute or the last hour with who was busy in it, the network and the top apps. Anything you click opens in the window.</p>
+<p><strong>What just happened?</strong> Choose the hour and point at the spike: it names the time and the apps. The busiest moment is named without asking.</p>
+<h2 id="linux"><a class="anchor" href="#linux" aria-label="Link to this section"></a>Linux</h2>
+<ul>
+<li>It shows wherever something shows tray icons: KDE, waybar and other bars, and GNOME with the AppIndicator extension.</li>
+<li>GNOME can't show the panel; there a click opens the window.</li>
+<li><code>×</code> beside an app quits it, after asking. The other mouse button has more. Middle-click opens the window.</li>
+<li><code class="cmd">rb --tray-panel</code> opens and closes the panel, for a key binding. In sway, for example:</li>
+</ul>
+<div class="code" data-lang="config"><pre><code><span class="">bindsym $mod+m exec rb --tray-panel</span></code></pre></div>
+
+<ul>
+<li>Three styles: CPU history, CPU and memory, or the logo.</li>
+</ul>
+<h2 id="macos"><a class="anchor" href="#macos" aria-label="Link to this section"></a>macOS</h2>
+<ul>
+<li>Five styles: CPU history with a memory gauge, numbers, dials, network speed, or the logo.</li>
+<li><strong>What used my battery?</strong> After two minutes unplugged, the battery card names the apps behind the drain since then, from the system's own energy counters. It covers their CPU work; the screen, the GPU and system processes are shown together as the rest. Apple silicon, macOS 13 or later.</li>
+<li>Right-click an app to quit or force quit it, or show it in Finder. Quitting lets it ask about unsaved work.</li>
+<li>It slows down in Low Power Mode, stops while the screen is off, and needs no permissions.</li>
+</ul>
+<h2 id="windows"><a class="anchor" href="#windows" aria-label="Link to this section"></a>Windows</h2>
+<ul>
+<li>Point at it for health, CPU, RAM, GPU, network and the busiest process.</li>
+<li>Right-click for live readings, the busiest processes and <strong>Memory hogs</strong>, each with <strong>End task</strong>, <strong>Open file location</strong> and <strong>Copy command line</strong>.</li>
+<li>Three styles: CPU history with a memory gauge, CPU as a number, or CPU, memory and GPU meters.</li>
+<li><code class="cmd">rb --no-tray</code> opens rb without it. It uses about 0.5% of one core and 25 MB.</li>
+</ul></article>
+<nav class="around" aria-label="Next pages"><a rel="prev" href="/rockbottom/processes/"><span>previous</span>Processes</a><a rel="next" href="/rockbottom/themes/"><span>next</span>Themes and fonts</a></nav>
+</main>
+<aside class="toc"><p>on this page</p><ul><li class="l2"><a href="#the-panel-on-linux-and-macos">The panel, on Linux and macOS</a></li><li class="l2"><a href="#linux">Linux</a></li><li class="l2"><a href="#macos">macOS</a></li><li class="l2"><a href="#windows">Windows</a></li></ul></aside>
+</div>
+</body>
+</html>

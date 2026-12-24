@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Troubleshooting · rockbottom</title>
+<meta name="description" content="Start with rb --doctor. It says what works, what doesn&#x27;t, and why.">
+<meta name="robots" content="index, follow, max-image-preview:large">
+<link rel="canonical" href="https://1ay1.github.io/rockbottom/troubleshooting/">
+<meta name="color-scheme" content="dark light">
+<link rel="icon" href="/rockbottom/icon.svg" type="image/svg+xml">
+<link rel="preload" href="/rockbottom/fonts/mono-400.woff2" as="font" type="font/woff2" crossorigin>
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="rockbottom">
+<meta property="og:title" content="Troubleshooting · rockbottom">
+<meta property="og:description" content="Start with rb --doctor. It says what works, what doesn&#x27;t, and why.">
+<meta property="og:url" content="https://1ay1.github.io/rockbottom/troubleshooting/">
+<meta property="og:image" content="https://1ay1.github.io/rockbottom/img/share.png">
+<meta property="og:image:alt" content="rockbottom: the verdict on top, dials, the last hour, apps and processes below">
+<meta name="twitter:card" content="summary_large_image">
+<script>(function(d){try{var t=localStorage.getItem("rb-theme"),c=localStorage.getItem("rb-css");if(t)d.dataset.theme=t;if(c)d.style.cssText=c}catch(e){}d.classList.add("js")})(document.documentElement)</script>
+<link rel="stylesheet" href="/rockbottom/style.css">
+<script src="/rockbottom/app.js" defer></script>
+</head>
+<body>
+<a class="skip" href="#main">skip to the text</a>
+<header class="nav">
+  <a class="brand" href="/rockbottom/"><i>▌</i>rockbottom</a>
+  <a class="ver" href="https://github.com/1ay1/rockbottom/releases/latest">v0.8.0</a>
+  <nav aria-label="Site"><a href="/rockbottom/docs/" aria-current=page>docs</a><a href="/rockbottom/install/">install</a><a href="/rockbottom/keys/">keys</a><a href="/rockbottom/cost/">what it costs</a></nav>
+  <div class="right"><button type="button" class="js-only" data-open="search">search <kbd>/</kbd></button><a href="https://github.com/1ay1/rockbottom">github</a><button type="button" class="js-only" data-open="themes">theme <span class="swatch" aria-hidden="true"><b></b><b></b><b></b><b></b></span></button></div>
+</header>
+<div class="docs">
+<aside class="side"><nav aria-label="Documentation"><p>getting started</p><ul><li><a href="/rockbottom/docs/">Introduction</a></li><li><a href="/rockbottom/install/">Installation</a></li><li><a href="/rockbottom/start/">Five minutes</a></li></ul><p>using it</p><ul><li><a href="/rockbottom/verdict/">The verdict</a></li><li><a href="/rockbottom/window/">The window</a></li><li><a href="/rockbottom/terminal/">The terminal</a></li><li><a href="/rockbottom/processes/">Processes</a></li><li><a href="/rockbottom/tray/">Tray and menu bar</a></li><li><a href="/rockbottom/themes/">Themes and fonts</a></li><li><a href="/rockbottom/keys/">Keys</a></li></ul><p>your system</p><ul><li><a href="/rockbottom/linux/">Linux</a></li><li><a href="/rockbottom/macos/">macOS</a></li><li><a href="/rockbottom/windows/">Windows</a></li><li><a href="/rockbottom/platforms/">Platforms</a></li></ul><p>reference</p><ul><li><a href="/rockbottom/command-line/">Command line</a></li><li><a href="/rockbottom/cost/">What it costs</a></li><li><a href="/rockbottom/troubleshooting/" aria-current=page>Troubleshooting</a></li><li><a href="/rockbottom/faq/">Questions</a></li><li><a href="/rockbottom/build/">Building</a></li><li><a href="/rockbottom/internals/">How it works</a></li></ul></nav></aside>
+<main id="main">
+<details class="pages"><summary>reference · Troubleshooting</summary><nav aria-label="Documentation"><p>getting started</p><ul><li><a href="/rockbottom/docs/">Introduction</a></li><li><a href="/rockbottom/install/">Installation</a></li><li><a href="/rockbottom/start/">Five minutes</a></li></ul><p>using it</p><ul><li><a href="/rockbottom/verdict/">The verdict</a></li><li><a href="/rockbottom/window/">The window</a></li><li><a href="/rockbottom/terminal/">The terminal</a></li><li><a href="/rockbottom/processes/">Processes</a></li><li><a href="/rockbottom/tray/">Tray and menu bar</a></li><li><a href="/rockbottom/themes/">Themes and fonts</a></li><li><a href="/rockbottom/keys/">Keys</a></li></ul><p>your system</p><ul><li><a href="/rockbottom/linux/">Linux</a></li><li><a href="/rockbottom/macos/">macOS</a></li><li><a href="/rockbottom/windows/">Windows</a></li><li><a href="/rockbottom/platforms/">Platforms</a></li></ul><p>reference</p><ul><li><a href="/rockbottom/command-line/">Command line</a></li><li><a href="/rockbottom/cost/">What it costs</a></li><li><a href="/rockbottom/troubleshooting/" aria-current=page>Troubleshooting</a></li><li><a href="/rockbottom/faq/">Questions</a></li><li><a href="/rockbottom/build/">Building</a></li><li><a href="/rockbottom/internals/">How it works</a></li></ul></nav></details>
+<h1>Troubleshooting</h1>
+<p class="lead">Start with rb --doctor. It says what works, what doesn't, and why.</p>
+<p class="meta"><button type="button" class="js-only" data-copy-page>copy page</button><a href="/rockbottom/troubleshooting/index.md">view .md</a><a href="https://github.com/1ay1/rockbottom/edit/master/site/pages/17-troubleshooting.md">edit</a></p>
+<article><h2 id="a-panel-is-empty"><a class="anchor" href="#a-panel-is-empty" aria-label="Link to this section"></a>A panel is empty</h2>
+<div class="code" data-lang="sh"><pre><code><span class="cmd">rb --doctor</span></code></pre></div>
+
+<p>Every source of data gets a line, with a reason if it has nothing:</p>
+<div class="code" data-lang="text"><pre><code>  gpu        yes  1 adapter(s): Apple M1
+  psi        no   no PSI — /proc/pressure absent (Linux &lt;4.20, CONFIG_PSI=n, or
+                  not Linux). Verdict falls back to load/iowait heuristics.
+  ssd        no   no SMART data — NVMe admin ioctl needs root, or no NVMe device</code></pre></div>
+
+<p>A "no" isn't always a fault: some things need root, and some your system <a href="/rockbottom/platforms/">doesn't report</a>.</p>
+<h2 id="rb-command-not-found"><a class="anchor" href="#rb-command-not-found" aria-label="Link to this section"></a><code>rb: command not found</code></h2>
+<p>Open a new terminal: the installer changed your PATH, and the one you have open doesn't know yet. Still nothing? Run <code class="path">~/.local/bin/rb</code>. If that works, add <code class="path">~/.local/bin</code> to your PATH.</p>
+<h2 id="i-get-the-terminal-instead-of-the-window"><a class="anchor" href="#i-get-the-terminal-instead-of-the-window" aria-label="Link to this section"></a>I get the terminal instead of the window</h2>
+<ul>
+<li>Version 0.8.0 only has the terminal version. <code class="cmd">rb --version</code> tells.</li>
+<li>Over ssh that is on purpose.</li>
+<li>On Linux the window needs Wayland. <code>echo $WAYLAND_DISPLAY</code> is empty where there is none.</li>
+<li>The <code class="env">-musl</code> build has no window.</li>
+</ul>
+<p><code class="cmd">rb --window</code> insists on the window, and says why it can't open.</p>
+<h2 id="there-is-no-tray-icon-on-linux"><a class="anchor" href="#there-is-no-tray-icon-on-linux" aria-label="Link to this section"></a>There is no tray icon on Linux</h2>
+<p>Something has to show it: KDE does, GNOME needs the AppIndicator extension, and waybar its <code>tray</code> module. "no session bus, so no tray" means rb was started outside your desktop session.</p>
+<h2 id="the-gpu-is-missing"><a class="anchor" href="#the-gpu-is-missing" aria-label="Link to this section"></a>The GPU is missing</h2>
+<p>For NVIDIA, <code>nvidia-smi</code> has to work on its own first. In a container the GPU has to be passed in.</p>
+<h2 id="a-process-wont-end"><a class="anchor" href="#a-process-wont-end" aria-label="Link to this section"></a>A process won't end</h2>
+<p>If its state is "waiting on I/O" the kernel won't let anyone end it until the disk or network answers. A zombie has ended already and waits for its parent to notice: end the parent. If it belongs to someone else you need administrator rights.</p>
+<h2 id="the-colours-look-wrong-in-the-terminal"><a class="anchor" href="#the-colours-look-wrong-in-the-terminal" aria-label="Link to this section"></a>The colours look wrong in the terminal</h2>
+<p>rb wants a terminal with 24-bit colour. In tmux, turn that on with <code>set -as terminal-features ",*:RGB"</code>. The theme <code>native</code> uses only your terminal's own colours. If <code class="env">NO_COLOR</code> is set, rb honours it.</p>
+<h2 id="something-else"><a class="anchor" href="#something-else" aria-label="Link to this section"></a>Something else</h2>
+<p><a href="https://github.com/1ay1/rockbottom/issues">Open an issue</a> with the output of <code class="cmd">rb --doctor</code>.</p></article>
+<nav class="around" aria-label="Next pages"><a rel="prev" href="/rockbottom/cost/"><span>previous</span>What it costs to run</a><a rel="next" href="/rockbottom/faq/"><span>next</span>Questions</a></nav>
+</main>
+<aside class="toc"><p>on this page</p><ul><li class="l2"><a href="#a-panel-is-empty">A panel is empty</a></li><li class="l2"><a href="#rb-command-not-found">rb: command not found</a></li><li class="l2"><a href="#i-get-the-terminal-instead-of-the-window">I get the terminal instead of the window</a></li><li class="l2"><a href="#there-is-no-tray-icon-on-linux">There is no tray icon on Linux</a></li><li class="l2"><a href="#the-gpu-is-missing">The GPU is missing</a></li><li class="l2"><a href="#a-process-wont-end">A process won't end</a></li><li class="l2"><a href="#the-colours-look-wrong-in-the-terminal">The colours look wrong in the terminal</a></li><li class="l2"><a href="#something-else">Something else</a></li></ul></aside>
+</div>
+</body>
+</html>

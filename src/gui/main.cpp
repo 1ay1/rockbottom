@@ -72,9 +72,9 @@ void make_up_history(App::Model& m) {
         const double at = 3600 - s, wave = 0.5 + 0.5 * std::sin(at / 47.0) * std::cos(at / 113.0);
         const bool build = (at > 700 && at < 1150) || (at > 2500 && at < 2800), call = at > 1500 && at < 2300;
         const double cpu = 0.06 + 0.08 * wave + (build ? 0.68 + 0.14 * wave : 0) + (call ? 0.24 : 0);
-        std::vector<tray::Hour::Load> loads = {{"e", "Zed", 9 + 6 * wave}, {"b", "Safari", 6 + 8 * wave}};
-        if (build) loads.push_back({"c", "clang", 520});
-        if (call) loads.push_back({"z", "FaceTime", 130});
+        std::vector<tray::Hour::Load> loads = {{"e", "Code", 9 + 6 * wave}, {"b", "Firefox", 6 + 8 * wave}};
+        if (build) loads.push_back({"c", "rustc", 520});
+        if (call) loads.push_back({"z", "Zoom", 130});
         m.hour.add(now - s, cpu, loads);
     }
 }
