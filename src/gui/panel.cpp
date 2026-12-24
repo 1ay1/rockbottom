@@ -152,11 +152,11 @@ struct Panel : Pages {
         // on_ground()'s two lights, for a shape with round corners: clipping cuts square
         const Look& k = worn();
         const float lit = k.light * (k.dark() ? 0.11f : 0.15f);
-        const auto light = [&](Tone c, bool top) {
+        const auto wash = [&](Tone c, bool top) {
             return (box() | size(W, H * 0.45f) | absolute(0, top ? 0.0f : H * 0.55f) | radius(round)
                     | linear_gradient(c.fade(top ? lit : 0.0f), c.fade(top ? 0.0f : lit))).build();
         };
-        Node root = (z(box() | size(W, H) | radius(round) | bg(t.background), node(light(t.accent, true)), node(light(hue.mem, false)), node(std::move(inside))) | size(W, H)).build();
+        Node root = (z(box() | size(W, H) | radius(round) | bg(t.background), node(wash(t.accent, true)), node(wash(hue.mem, false)), node(std::move(inside))) | size(W, H)).build();
         const bool covered = m.pending || m.menu;
         if (!m.toast.empty() && !covered)
             root = (z(node(std::move(root)), v(node(news(m, w))) | size(w, kNews) | absolute(kEdge, H - kNews - kEdge)) | size(W, H)).build();
