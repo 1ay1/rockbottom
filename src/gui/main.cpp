@@ -318,8 +318,8 @@ int rockbottom::gui_main(int argc, char** argv) {
         return freedesktop::open_window("", {}, token ? token : "") == 0 ? 0 : 1;
     }
     if (g_panel) g_desk.opened = nullptr, g_desk.closing = nullptr;   // those are the window's
-    else g_desk.bare = [] { return mayag::platform::bare_window().load(std::memory_order_relaxed); };
-    g_desk.plain = [] { return mayag::platform::on_cpu().load(std::memory_order_relaxed); };
+    else g_desk.bare = [] { return mayag::platform::bare_window().up(); };
+    g_desk.plain = [] { return mayag::platform::on_cpu().up(); };
 #endif
     g_first_look = look;
     g_first_follow = follow;
