@@ -11,6 +11,7 @@
 #include <mayag/widget/sheet.hpp>
 #include <mayag/widget/telemetry.hpp>
 
+#include <atomic>
 #include <optional>
 #include <string>
 #include <utility>
@@ -42,6 +43,17 @@ using Tone = Color<Srgb>;
 // no widget has to know how large the window is.
 
 inline float g_unit = 1.0f;   // pixels to a unit; Pages::draw sets it for the window
+
+/// Milliseconds between samples. The sampling thread goes by it, and whatever
+/// says how long ago a sample was.
+inline std::atomic<int> g_refresh{1000};
+[[nodiscard]] inline float sample_seconds() { return static_cast<float>(g_refresh.load(std::memory_order_relaxed)) / 1000.0f; }
+/// "0.25 s", "1 s"
+[[nodiscard]] inline std::string period_text(int ms) {
+    std::string s = std::to_string(ms / 1000);
+    if (ms % 1000) { s += "." + std::to_string(1000 + ms % 1000).substr(1); while (s.back() == '0') s.pop_back(); }
+    return s + " s";
+}
 [[nodiscard]] inline float to_px(float v) { return v * g_unit; }
 
 /// The unit for a window: larger on a large one, though less than in
@@ -125,12 +137,19 @@ inline constexpr float kCardHead = 24;
 [[nodiscard]] inline float card_sides() { return 2 * card_pad(); }   // a border is drawn inside, and takes no room
 
 /// The theme's own panel around `inside`, `tall` high (0: as high as it needs).
-[[nodiscard]] inline Node panel_around(Node inside, float tall = 0) {
+[[nodiscard]] inline Node panel_around(Node inside, float tall = 0, std::optional<Tone> lights = std::nullopt) {
     const Theme& t = th();
     auto p = v(node(std::move(inside))) | surface_caps | with_look(sheet_of(t).card, t) | gap(0) | pad(card_pad())
            | width(pct(100)) | min_size(0, 0) | grow(1)   // beside a taller card, as tall as that one
            | inner_shadow(0.0f, colors::white.fade(worn().dark() && worn().light > 0 ? 0.07f : 0.0f), {0.0f, 1.0f});   // light catches the top edge
     // charts fade into the panel's colour, which needs glass to be nearly solid
+    if (lights) {   // with the group it is in, while that is pointed at
+        const Tone c = *lights, face = is_glass(t) ? t.surface.fade(0.80f) : t.surface;
+        auto lit = std::move(p) | bg(face) | group_hovered(border_color(mix(t.border, c, 0.75f)), bg(is_glass(t) ? mix(t.surface, c, 0.10f).fade(0.86f) : mix(t.surface, c, 0.07f)),
+                                                           shadow(to_px(12), c.fade(worn().dark() ? 0.26f : 0.20f), {0.0f, 0.0f}))
+                   | transition(var::motion_ui, transition_props::color);
+        return tall > 0 ? (std::move(lit) | height(tall)).build() : std::move(lit).build();
+    }
     if (is_glass(t)) return tall > 0 ? (std::move(p) | bg(t.surface.fade(0.80f)) | height(tall)).build() : (std::move(p) | bg(t.surface.fade(0.80f))).build();
     return tall > 0 ? (std::move(p) | height(tall)).build() : std::move(p).build();
 }

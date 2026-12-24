@@ -11,8 +11,10 @@
 #include "procfs.hpp"
 
 #include <algorithm>
+#include <chrono>
 #include <cstdlib>
 #include <dirent.h>
+#include <sys/stat.h>
 #include <fstream>
 #include <string>
 
@@ -51,6 +53,54 @@ std::string zone_of(const std::string& name) {
 
 void Sampler::sample_sensors(std::vector<Sensor>& out) {
     out.clear();
+    // Which sensors there are, their names and their limits don't change from
+    // one reading to the next, and finding them out is four files a sensor.
+    // So that is done now and then (a drive or a dock can bring more), and a
+    // reading is one read of each, from a file kept open.
+    // The directory itself says when one came or went (its time of change),
+    // so it is asked that, and they are listed anew when it differs; and every
+    // ten minutes whatever it says.
+    const auto now = std::chrono::steady_clock::now();
+    struct ::stat dir{};
+    const long long changed = ::stat("/sys/class/hwmon", &dir) == 0
+        ? static_cast<long long>(dir.st_mtim.tv_sec) * 1000000000ll + dir.st_mtim.tv_nsec : -1;
+    if (sensors_listed_at_.time_since_epoch().count() == 0 || changed != sensors_changed_ ||
+        now - sensors_listed_at_ >= std::chrono::minutes(10)) {
+        sensors_listed_at_ = now;
+        sensors_changed_ = changed;
+        list_sensors();
+    }
+    char reading[32];
+    for (std::size_t i = 0; i < sensor_slots_.size(); ++i) {
+        SensorSlot& slot = sensor_slots_[i];
+        // A core's temperature is a register, read in microseconds. A drive's
+        // is a command sent to the drive, a board's a call into ACPI: tens of
+        // times the cost, and milliseconds in which the sample waits. Those
+        // drift slowly, so one that took long twice is asked every third time.
+        if (slot.slow < 2 || now - slot.read_at >= std::chrono::milliseconds(5500)) {
+            const auto began = std::chrono::steady_clock::now();
+            const bool ok = sensor_fds_.read(i, reading) > 0;
+            const auto took = std::chrono::steady_clock::now() - began;
+            slot.read_at = now;
+            slot.slow = took > std::chrono::microseconds(60) ? std::min(slot.slow + 1, 2) : 0;
+            slot.last_c = ok ? static_cast<float>(std::strtod(reading, nullptr) / 1000.0) : 0;
+        }
+        const float t = slot.last_c;
+        if (t <= 0 || t > 200) continue;   // unreadable, or implausible
+        Sensor s;
+        s.label  = slot.label;
+        s.zone   = slot.zone;
+        s.temp_c = t;
+        s.high_c = slot.high_c;
+        s.crit_c = slot.crit_c;
+        out.push_back(std::move(s));
+    }
+    add_core_temps(out);
+}
+
+void Sampler::list_sensors() {
+    sensor_slots_.clear();
+    sensor_fds_.reset();
     DIR* d = ::opendir("/sys/class/hwmon");
     if (!d) return;
 
@@ -63,35 +113,29 @@ void Sampler::sample_sensors(std::vector<Sensor>& out) {
 
         // tempN_input, N = 1.. — but STOP at the first run of misses rather
         // than probing a fixed 1..32. hwmon numbers its inputs contiguously
-        // from 1, so the old loop spent 32 open() calls per device (most on
-        // files that do not exist) every pass. A short miss tolerance keeps us
-        // safe against the rare driver that leaves a gap.
+        // from 1. A short miss tolerance keeps us safe against the rare driver
+        // that leaves a gap.
         int misses = 0;
         for (int i = 1; i <= 32 && misses < 4; ++i) {
             std::string stem = base + "/temp" + std::to_string(i);
-            const float t = read_milli_c(stem + "_input");
-            if (t <= 0) { ++misses; continue; }   // absent OR unreadable
+            if (read_milli_c(stem + "_input") <= 0) { ++misses; continue; }   // absent OR unreadable
             misses = 0;
-            if (t > 200) continue;                 // implausible → skip
 
             std::string label = trim(slurp(stem + "_label"));
             if (label.empty())
                 label = dev_name.empty() ? ("temp" + std::to_string(i)) : dev_name;
 
-            Sensor s;
             // hwmon labels and device names are driver-supplied sysfs strings
             // that reach the sensors pane; sanitize at the data boundary like
             // every other displayed string.
-            s.label  = procfs::sanitize_display(label);
-            s.zone   = zone;
-            s.temp_c = t;
-            s.high_c = read_milli_c(stem + "_max");
-            s.crit_c = read_milli_c(stem + "_crit");
-            out.push_back(std::move(s));
+            sensor_slots_.push_back({procfs::sanitize_display(label), zone, read_milli_c(stem + "_max"), read_milli_c(stem + "_crit")});
+            sensor_fds_.open(stem + "_input");
         }
     }
     ::closedir(d);
+}
 
+void Sampler::add_core_temps(std::vector<Sensor>& out) {
     std::vector<Sensor> cores;
     switch (core_temp_src_) {
     case CoreTempSource::Unprobed:

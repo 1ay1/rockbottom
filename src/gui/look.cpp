@@ -244,18 +244,24 @@ int saved_look() {
     std::string id;
     return std::getline(f, id) ? std::max(0, look_index(id)) : 0;
 }
-float saved_zoom() {
+Kept saved_rest() {
+    Kept k;
     std::ifstream f(look_file());
-    std::string id, zoom;
-    if (!std::getline(f, id) || !std::getline(f, zoom)) return 1.0f;
-    const int percent = std::atoi(zoom.c_str());   // whole, so no locale writes it with a comma
-    return percent >= 80 && percent <= 180 ? static_cast<float>(percent) / 100.0f : 1.0f;
+    std::string line;
+    if (!std::getline(f, line)) return k;   // the theme
+    if (std::getline(f, line))
+        if (const int percent = std::atoi(line.c_str()); percent >= 80 && percent <= 180) k.zoom = static_cast<float>(percent) / 100.0f;   // whole, so no locale writes it with a comma
+    if (std::getline(f, line))
+        if (const int ms = std::atoi(line.c_str()); ms >= kFastest && ms <= kSlowest) k.refresh = ms;
+    if (std::getline(f, line)) k.font = line;
+    if (std::getline(f, line)) k.figures = line;
+    return k;
 }
-void save_look(int i, float zoom) {
+void save_look(int i, const Kept& rest) {
     std::error_code ec;
     std::filesystem::create_directories(look_file().parent_path(), ec);
     std::ofstream f(look_file(), std::ios::trunc);
-    if (f) f << (i < 0 ? std::string("auto") : all_looks()[static_cast<std::size_t>(i)].id) << "\n" << static_cast<int>(zoom * 100 + 0.5f) << "\n";
+    if (f) f << (i < 0 ? std::string("auto") : all_looks()[static_cast<std::size_t>(i)].id) << "\n" << static_cast<int>(rest.zoom * 100 + 0.5f) << "\n" << rest.refresh << "\n" << rest.font << "\n" << rest.figures << "\n";
 }
 bool saved_follow() {
     std::ifstream f(look_file());

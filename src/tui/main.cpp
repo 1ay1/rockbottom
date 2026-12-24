@@ -12,6 +12,8 @@
 #include "../tray/tray.hpp"
 #if MAYA_PLATFORM_MACOS
 #include "../mac/launch.hpp"
+#elif !MAYA_PLATFORM_WIN32
+#include "../linux/launch.hpp"
 #endif
 
 #include <algorithm>
@@ -56,6 +58,15 @@ int rockbottom::tui_main(int argc, char** raw_argv) {
         if (std::strncmp(argv[i], "--tray-render=", 14) == 0) return tray::render(argv[i] + 14);
         if (std::strcmp(argv[i], "--install-app") == 0) return mac::install_app("");
         if (std::strncmp(argv[i], "--install-app=", 14) == 0) return mac::install_app(argv[i] + 14);
+    }
+#else
+    // The tray icon, and what the .desktop file asks for, bypass config and the TUI.
+    for (int i = 1; i < argc; ++i) {
+        if (std::strcmp(argv[i], "--tray") == 0) return tray::start();
+        if (std::strcmp(argv[i], "--tray-host") == 0) return tray::host();
+        if (std::strcmp(argv[i], "--open-terminal") == 0) return freedesktop::open_terminal() ? 0 : 1;
+        if (std::strcmp(argv[i], "--install-app") == 0) return freedesktop::install_app("");
+        if (std::strncmp(argv[i], "--install-app=", 14) == 0) return freedesktop::install_app(argv[i] + 14);
     }
 #endif
     // --no-config bypasses the persisted file (fresh defaults + flags only).
@@ -147,7 +158,11 @@ int rockbottom::tui_main(int argc, char** raw_argv) {
         }
         std::this_thread::sleep_for(std::chrono::milliseconds(300));
 
-        constexpr int kIters = 40;
+        // At the cadence rb runs at, a second apart: much of what a sample
+        // costs depends on what happened since the last one (a process that
+        // hasn't run isn't read), so samples taken faster cost less than real
+        // ones and the figure below would flatter.
+        constexpr int kIters = 12;
         std::vector<double> ms;
         ms.reserve(kIters);
         const double cpu0 = self_cpu_ms();
@@ -155,9 +170,7 @@ int rockbottom::tui_main(int argc, char** raw_argv) {
             const auto t0 = clock::now();
             const Snapshot s = sampler.sample(cfg.sort, /*fast=*/false);
             ms.push_back(std::chrono::duration<double, std::milli>(clock::now() - t0).count());
-            // Sleep between samples so throttled collectors reach their due
-            // time at a realistic cadence rather than being starved or spun.
-            std::this_thread::sleep_for(std::chrono::milliseconds(100));
+            std::this_thread::sleep_for(std::chrono::milliseconds(1000));
             (void)s;
         }
 

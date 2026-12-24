@@ -80,8 +80,10 @@ jobs:
           # field must fail the build here rather than scroll past in a log.
           # It stays OFF by default for people building from source on a
           # newer compiler than ours.
+          # On Linux this leg is the fully static binary, published for systems
+          # without glibc; the one with the window is build-shared, further down.
           cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DRB_STANDALONE=ON \
-            -DRB_WERROR=ON
+            -DRB_WERROR=ON ${{ runner.os == 'Linux' && '-DRB_GUI=OFF' || '' }}
 
       - name: Build
         run: cmake --build build -j
@@ -213,9 +215,11 @@ jobs:
         shell: bash
         run: |
           export CC="${{ matrix.cc }}" CXX="${{ matrix.cxx }}"
-          cmake -B build-shared -G Ninja -DCMAKE_BUILD_TYPE=Release -DRB_STANDALONE=OFF
+          cmake -B build-shared -G Ninja -DCMAKE_BUILD_TYPE=Release -DRB_STANDALONE=OFF -DRB_GUI=ON -DRB_WERROR=ON
           cmake --build build-shared -j
           ./build-shared/rb --version
+          cmake --build build-shared --target rb_gui_tests -j
+          ./build-shared/rb_gui_tests
 
   # Windows: the NT/Win32 backend, built with MSVC — the release toolchain.
   # cl ships with the runner's Visual Studio; msvc-dev-cmd puts it (and the
@@ -381,7 +385,7 @@ jobs:
         shell: bash
         run: |
           export CC=gcc-16 CXX=g++-16
-          cmake -B build-san -G Ninja -DCMAKE_BUILD_TYPE=Debug -DRB_STANDALONE=OFF \
+          cmake -B build-san -G Ninja -DCMAKE_BUILD_TYPE=Debug -DRB_STANDALONE=OFF -DRB_GUI=OFF \
             -DCMAKE_CXX_FLAGS="-fsanitize=address,undefined -fno-omit-frame-pointer -fno-sanitize-recover=undefined"
           cmake --build build-san -j
           cmake --build build-san --target rb_tests -j

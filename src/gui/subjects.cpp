@@ -54,7 +54,7 @@ struct Subjects : Kit {
             if (!eff.empty()) { blocks.push_back(subhead(e_name + " cores", ui::fmt::pct(k.eff) + " average")); blocks.push_back(core_matrix(c, eff, cell_h, body, seconds)); }
             if (!rest.empty()) blocks.push_back(core_matrix(c, rest, cell_h, body, seconds));
             if (blocks.empty()) blocks.push_back(none("No per-core data on this machine"));
-            page.push_back(card("Cores, last " + std::to_string(seconds) + " seconds", hue.cpu, aside(std::to_string(k.active) + " of " + std::to_string(c.cores.size()) + " working"), column(std::move(blocks), 6)));
+            page.push_back(card("Cores, last " + std::to_string(seconds) + " readings", hue.cpu, aside(std::to_string(k.active) + " of " + std::to_string(c.cores.size()) + " working"), column(std::move(blocks), 6)));
 
             std::vector<Node> f = list(fact("Busiest core", ui::fmt::pct(k.busiest), warn(k.busiest > 0.95)), fact("Typical core", ui::fmt::pct(k.median)), fact("Quietest core", ui::fmt::pct(k.quietest)));
             if (c.temp_c > 0) f.push_back(fact("Temperature", degrees(c.temp_c), warn(c.temp_c > 85)));

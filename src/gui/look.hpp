@@ -40,10 +40,16 @@ struct Look {
 [[nodiscard]] int  saved_look();
 /// Whether what was saved is to follow the system's light or dark.
 [[nodiscard]] bool saved_follow();
-/// The text size saved with it, 1 when there is none.
-[[nodiscard]] float saved_zoom();
+/// What is kept with it.
+struct Kept {
+    float       zoom = 1.0f;       // the text size
+    int         refresh = 1000;    // milliseconds between samples
+    std::string font, figures;     // the family words are set in, and numbers; empty: rb's own choice
+};
+[[nodiscard]] Kept saved_rest();
 /// `i` -1: whichever the system is in.
-void               save_look(int i, float zoom);
+void               save_look(int i, const Kept& rest);
+inline constexpr int kFastest = 250, kSlowest = 5000;   // as in the terminal version
 
 // ── the look being drawn ────────────────────────────────────────────────
 

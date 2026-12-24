@@ -24,6 +24,20 @@
 #include "../src/core/units.hpp"
 #include "../src/core/platform/common/sys_util.hpp"
 #include "../src/core/sampler.hpp"
+#if defined(__linux__)
+#include <algorithm>
+#include <chrono>
+#include <csignal>
+#include <thread>
+#include <dirent.h>
+#include <netinet/in.h>
+#include <sys/socket.h>
+#include <sys/wait.h>
+#include <unistd.h>
+#include "../src/linux/dbus.hpp"
+#include "../src/linux/launch.hpp"
+#include "../src/tray/tray_icon.hpp"
+#endif
 #include "../src/model/proc_query.hpp"
 #include "../src/model/proc_order.hpp"
 #include "../src/model/kill_plan.hpp"
@@ -174,7 +188,9 @@ void test_faces() {
     check(face({"--window"}, false) == Window, "unless it is insisted on");
     check(rockbottom::without_window_args({"--show=cpu", "--sort=mem", "--zoom", "1.2", "--theme", "nord", "--tree"}) == std::vector<std::string_view>{"--sort=mem", "--tree"},
           "and then the terminal isn't asked for what only a window can do");
-    check(face({"--refresh=500"}) == Terminal && face({"--selfcheck"}) == Terminal && face({"--tray"}) == Terminal, "the terminal's own options stay its own");
+    check(face({"--flat"}) == Terminal && face({"--selfcheck"}) == Terminal && face({"--tray"}) == Terminal, "the terminal's own options stay its own");
+    check(face({"--refresh=500"}) == Window && face({"--refresh=500"}, false) == Terminal && face({"--font=Inter"}) == Window && rockbottom::without_window_args({"--font=Inter", "--refresh=500"}) == std::vector<std::string_view>{"--refresh=500"},
+          "both can refresh at another rate, and only the window has fonts");
     check(face({"--help"}) == Terminal && face({"--nonsense"}) == Terminal && face({"--window", "--nonsense"}) == Terminal, "help and mistakes go to the parser that explains them");
 }
 
@@ -292,6 +308,22 @@ void test_apps() {
         };
         check(pids_of_app(all, all[0]) == std::vector<int>{20, 21}, "an app's processes, not another app's helper of the same name");
         check(pids_of_app(all, all[3]).empty(), "a plain command is part of no app");
+    }
+    {   // no bundles to go by: a helper runs its parent's executable under another name
+        std::vector<ProcInfo> all = {
+            proc(30, "firefox", "/usr/lib/firefox/firefox", 5, 1),
+            proc(31, "Isolated Web Co", "/usr/lib/firefox/firefox -contentproc 1", 40, 1),
+            proc(32, "make", "/usr/bin/make -j", 1, 1),
+            proc(33, "cc1plus", "/usr/lib/gcc/cc1plus a.cpp", 90, 1),
+            proc(34, "build.sh", "/bin/sh ./build.sh", 1, 1),
+            proc(35, "test.sh", "/bin/sh ./test.sh", 1, 1),
+        };
+        all[0].ppid = 1; all[1].ppid = 30; all[3].ppid = 32; all[5].ppid = 34;
+        const auto grouped = group_apps(all);
+        check(grouped.size() == 5 && grouped[0].name == "firefox" && grouped[0].cpu == 45, "a browser's helpers are the browser");
+        check(pids_of_app(all, all[1]) == std::vector<int>{30, 31}, "and are ended with it");
+        check(pids_of_app(all, all[3]).empty(), "what make starts is not make");
+        check(pids_of_app(all, all[5]).empty(), "nor is a script the script that ran it");
     }
 
     const std::vector<double> v{6, 6, 4, 3, 2, 2, 1};
@@ -1617,8 +1649,187 @@ void test_windows_identity() {
 }  // namespace
 #endif
 
+#if defined(__linux__)
+void test_linux_desktop() {
+    section("linux — the bus, the tray icon, the .desktop file");
+    using namespace rockbottom;
+    dbus::Message m = dbus::to("org.example.A", "/a/b", "org.example.I", "Do");
+    m.serial = 7;
+    m.signature = "sa{sv}";
+    dbus::Writer w;
+    w.str("hi");
+    w.array(8, [&] { w.entry("n", [&] { w.v_u32(5); }); w.entry("b", [&] { w.v_bool(true); }); });
+    m.body = w.out;
+    const std::string wire = dbus::pack(m);
+    dbus::Message back;
+    const auto took = dbus::parse(wire + "more", back);
+    check(took && *took == wire.size(), "a message knows where it ends");
+    check(back.serial == 7 && back.path == "/a/b" && back.is("org.example.I", "Do") && back.destination == "org.example.A" && back.signature == "sa{sv}", "its header survives the trip");
+    dbus::Reader r(back.body);
+    check(r.str() == "hi", "so does a string");
+    std::string keys;
+    std::uint32_t sum = 0;
+    r.array(8, [&] { r.pad(8); keys += r.str(); sum += r.number_in_variant().value_or(100); });
+    check(r.ok() && r.done() && keys == "nb" && sum == 6, "and a dictionary of variants");
+    bool whole = true;
+    for (std::size_t n = 0; n < wire.size(); ++n) { dbus::Message part; const auto got = dbus::parse(std::string_view(wire).substr(0, n), part); whole &= got && *got == 0; }
+    check(whole, "half a message is waited for");
+    dbus::Message junk;
+    check(!dbus::parse("GET / HTTP/1.1\r\n\r\n", junk), "something else is refused");
+    dbus::Reader liar(std::string_view("\xff\xff\xff\x7f", 4));
+    check(liar.str().empty() && !liar.ok(), "a length past the end reads as nothing");
+    std::string_view deep = "a{sv}u";
+    dbus::Reader over(std::string_view(back.body).substr(8));
+    over.skip(deep);
+    check(over.ok() && deep == "u", "what isn't wanted can be passed over");
+
+    const auto quiet = tray::draw_icon(22, tray::IconStyle::History, {0.1f, 0.1f}, 0.1, 0.3, 0);
+    check(quiet.size() == 22 * 22 * 4 && quiet[0] == 0 && static_cast<unsigned char>(quiet[(11 * 22 + 11) * 4]) == 255, "the icon is a tile with round corners");
+    check(quiet != tray::draw_icon(22, tray::IconStyle::History, {0.1f, 0.9f}, 0.9, 0.3, 0), "that shows the load");
+    check(tray::draw_icon(22, tray::IconStyle::Levels, {}, 0.5, 0.5, 0) != tray::draw_icon(22, tray::IconStyle::Levels, {}, 0.5, 0.5, 3), "and the verdict");
+
+    check(freedesktop::exec_quoted("/opt/my apps/rb") == "\"/opt/my apps/rb\"", "a path with a space is one argument");
+    check(freedesktop::exec_quoted("/a%b$c") == "\"/a%%b\\\\$c\"", "and nothing in it is expanded");
+}
+
+// The Linux process walk takes shortcuts: it reads nothing of a process that
+// hasn't run, asks about the few newest pids instead of listing /proc, and
+// looks through file descriptors for sockets only where one may have changed
+// hands. None of that may show. Against real children, and against /proc.
+void test_linux_walk() {
+    using namespace std::chrono_literals;
+    std::printf("\n\x1b[1mlinux process walk\x1b[0m\n");
+    const auto find = [](const Snapshot& snap, int pid) -> const ProcInfo* {
+        for (const ProcInfo& p : snap.procs) if (p.pid == pid) return &p;
+        return nullptr;
+    };
+    const auto listing = [] {
+        std::set<int> pids;
+        if (DIR* d = ::opendir("/proc")) {
+            for (dirent* e; (e = ::readdir(d)) != nullptr;)
+                if (e->d_name[0] >= '1' && e->d_name[0] <= '9') pids.insert(std::atoi(e->d_name));
+            ::closedir(d);
+        }
+        return pids;
+    };
+    enum class Does { Sleeps, Spins, Ticks };
+    const auto child = [](Does what) {
+        const pid_t pid = ::fork();
+        if (pid == 0) {
+            if (what == Does::Spins) for (volatile unsigned long i = 0;; i = i + 1) {}
+            if (what == Does::Ticks) for (;;) ::usleep(20000);   // fifty times a second, a few microseconds each
+            for (;;) ::pause();
+        }
+        return static_cast<int>(pid);
+    };
+
+    Sampler s;
+    s.set_want_connections(false);   // as when no table of connections is on screen
+    (void)s.sample(SortKey::Pid, /*fast=*/true);
+    (void)s.sample(SortKey::Pid);    // the first full one: everything listed, every descriptor looked at
+
+    const int idle = child(Does::Sleeps), busy = child(Does::Spins), ticker = child(Does::Ticks);
+    std::this_thread::sleep_for(300ms);
+    const Snapshot a = s.sample(SortKey::Pid);
+    check(find(a, idle) && find(a, busy), "processes started since the last walk are in the next");
+    std::this_thread::sleep_for(400ms);
+    const Snapshot b = s.sample(SortKey::Pid);
+    const ProcInfo *spinning = find(b, busy), *sleeping = find(b, idle);
+    check(spinning && spinning->cpu > 5.0 && spinning->cpu < 150.0 && spinning->state == 'R', "one that spins shows the CPU it uses");
+    check(sleeping && sleeping->cpu == 0.0 && sleeping->state == 'S', "one that sleeps shows none");
+    check(sleeping && sleeping->ppid == self_pid() && sleeping->rss.value > 0 && !sleeping->cmd.empty() && !sleeping->user.empty(),
+          "and is all there, though nothing of it was read this time");
+
+    // exact to the nanosecond, where stat counts in hundredths of a second:
+    // a process that used a millisecond of a second reads 0.1%, not 0 or 1
+    const ProcInfo* ticking = find(b, ticker);
+    check(ticking && ticking->cpu > 0.0 && ticking->cpu < 2.0, "CPU is read finer than a clock tick");
+
+    check(signal_process(idle, SIGSTOP).empty(), "a signal from here goes through");
+    std::this_thread::sleep_for(100ms);
+    const Snapshot c = s.sample(SortKey::Pid);
+    check(find(c, idle) && find(c, idle)->state == 'T', "and what it did shows at the next walk");
+    ::kill(idle, SIGCONT);
+
+    ::kill(busy, SIGKILL);
+    ::waitpid(busy, nullptr, 0);
+    const Snapshot d = s.sample(SortKey::Pid);
+    check(!find(d, busy), "one that ended is gone at the next");
+
+    // Everything /proc lists is in a walk, through bursts of short-lived
+    // processes: whoever is there both before and after one must be in it.
+    // And nobody who is gone: a child that ended and was waited for before a
+    // walk isn't in it, though it was in the one before.
+    bool whole = true, no_ghosts = true, were_seen = false;
+    std::vector<int> ended;
+    for (int round = 0; round < 6; ++round) {
+        std::vector<int> made;
+        for (int i = 0; i < 20; ++i) {
+            const pid_t pid = ::fork();
+            if (pid == 0) ::_exit(0);
+            if (pid > 0) made.push_back(static_cast<int>(pid));
+        }
+        const std::set<int> before = listing();
+        const Snapshot snap = s.sample(SortKey::Pid);
+        const std::set<int> after = listing();
+        std::set<int> got;
+        for (const ProcInfo& p : snap.procs) got.insert(p.pid);
+        for (const int pid : before) if (after.contains(pid) && !got.contains(pid)) whole = false;
+        for (const int pid : ended) if (got.contains(pid)) no_ghosts = false;
+        for (const int pid : made) were_seen |= got.contains(pid);   // as zombies, until waited for
+        for (const int pid : made) ::waitpid(pid, nullptr, 0);
+        ended = std::move(made);
+        std::this_thread::sleep_for(60ms);
+    }
+    check(whole, "a walk misses nobody /proc lists");
+    check(were_seen && no_ghosts, "and lists nobody who is gone");
+
+    // A port opened after the first scan is found, and whose it is.
+    const auto ports_of = [&](int pid) {
+        const Snapshot snap = s.sample(SortKey::Pid);
+        const ProcInfo* p = find(snap, pid);
+        return p ? p->ports : std::vector<std::uint16_t>{};
+    };
+    const int sock = ::socket(AF_INET, SOCK_STREAM, 0);
+    sockaddr_in at{};
+    at.sin_family = AF_INET;
+    at.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    socklen_t len = sizeof at;
+    const bool listening = sock >= 0 && ::bind(sock, reinterpret_cast<sockaddr*>(&at), sizeof at) == 0 && ::listen(sock, 1) == 0 &&
+                           ::getsockname(sock, reinterpret_cast<sockaddr*>(&at), &len) == 0;
+    const std::uint16_t port = ntohs(at.sin_port);
+    check(listening && port != 0, "a socket to listen on");
+    const auto has = [&](int pid) { const auto v = ports_of(pid); return std::find(v.begin(), v.end(), port) != v.end(); };
+    std::this_thread::sleep_for(1600ms);   // the scan's cadence
+    check(has(self_pid()), "a port opened since the first scan is found, and whose it is");
+    const int heir = child(Does::Sleeps);         // it has what we had when it was made
+    std::this_thread::sleep_for(1600ms);
+    check(has(heir) && has(self_pid()), "a child has its parent's ports");
+    ::close(sock);
+    std::this_thread::sleep_for(1600ms);
+    check(has(heir), "and keeps them when the parent closes its own");
+    // (that the parent no longer has it is found when its turn comes, within a
+    // minute and a half; a signal from here is what says to look at once)
+    ::kill(heir, SIGKILL);
+    ::waitpid(heir, nullptr, 0);
+    std::this_thread::sleep_for(1600ms);
+    check(!has(heir), "a port is gone with the last process that held it");
+
+    for (const int pid : {idle, ticker}) {
+        ::kill(pid, SIGKILL);
+        ::waitpid(pid, nullptr, 0);
+    }
+}
+#endif
+
 int main() {
+#if defined(__linux__)
+    test_linux_desktop();
+#endif
     std::printf("\x1b[1mrockbottom core logic tests\x1b[0m\n");
+#if defined(__linux__)
+    test_linux_walk();
+#endif
     test_app_group();
     test_apps();
     test_faces();

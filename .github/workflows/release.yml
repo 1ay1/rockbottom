@@ -13,6 +13,11 @@ name: release
 #
 # Asset names embed platform + arch so they all coexist:
 #   rb-linux-x86_64  rb-linux-arm64  rb-macos-arm64  rb-windows-x86_64.exe
+# Each is all of rb: the window, --tui and --tray. A binary that opens the
+# system's graphics driver can't also be free of its libc, so for Linux systems
+# without glibc 2.28 (Alpine, NixOS, old servers) there is a fully static one
+# without the window, which install.sh falls back to by itself:
+#   rb-linux-x86_64-musl  rb-linux-arm64-musl
 # plus the two bootstrappers: install.sh (POSIX) and install.ps1 (Windows).
 
 on:
@@ -40,6 +45,12 @@ jobs:
             os: ubuntu-latest
           - asset: rb-linux-arm64
             os: ubuntu-24.04-arm
+          - asset: rb-linux-x86_64-musl
+            os: ubuntu-latest
+            static: true
+          - asset: rb-linux-arm64-musl
+            os: ubuntu-24.04-arm
+            static: true
           - asset: rb-macos-arm64
             os: macos-15
     steps:
@@ -51,8 +62,19 @@ jobs:
         if: runner.os == 'macOS'
         run: brew install gcc@16 cmake ninja || true
 
-      # ── Linux: build against MUSL, not glibc ────────────────────────────
-      # The Linux release is compiled inside Alpine so it links musl's libc.a
+      # ── Linux: a current GCC against glibc 2.28 ─────────────────────────
+      # See packaging/linux. Everything but glibc is linked in, and Wayland and
+      # Vulkan are looked for when the window opens, so without them, or on a
+      # server, it is the terminal version.
+      - name: Build (Release, stripped) — Linux
+        if: runner.os == 'Linux' && !matrix.static
+        run: |
+          docker build -t rb-linux packaging/linux
+          docker run --rm -v "$PWD:/src" rb-linux /src/build
+          cp build/rb "${{ matrix.asset }}"
+
+      # ── Linux, static: MUSL, not glibc ──────────────────────────────────
+      # This one is compiled inside Alpine so it links musl's libc.a
       # instead of glibc. Why musl for a "standalone" binary:
       #   * glibc actively fights static linking. `gcc -static` with glibc
       #     STILL imports versioned GLIBC_2.xx symbols (three shipped-broken
@@ -71,7 +93,7 @@ jobs:
       # binding packs (P1061, GCC 16+) for maya's vendored jaal runtime, plus
       # std::move_only_function for maya itself.
       - name: Build (Release, stripped) — Linux, musl/Alpine
-        if: runner.os == 'Linux'
+        if: matrix.static
         shell: bash
         run: |
           docker run --rm -v "$PWD:/src" -w /src alpine:edge sh -euc '
@@ -92,7 +114,7 @@ jobs:
             # of the default can never silently publish a dynamic asset. CMake
             # also runs assert_standalone.cmake post-build, so a bad link fails
             # here, not on a users box.
-            cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DRB_STANDALONE=ON
+            cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DRB_STANDALONE=ON -DRB_GUI=OFF
             cmake --build build -j
             ./build/rb --version
             # Docker writes as root; hand the build tree back to the runner
@@ -165,9 +187,10 @@ jobs:
       #   with a wall of "version `GLIBC_2.xx' not found (required by rb)".
       #   Passing "no libstdc++" is NOT the same as being portable.
       #
-      # So on Linux we now assert the strongest available property: the image
-      # is fully static and imports NO versioned symbol from any host library.
-      # That is checkable, and it is what "standalone" actually means.
+      # So on Linux we now assert the strongest property each binary can have:
+      # the static one imports NO versioned symbol from any host library, and
+      # the one with the window none newer than glibc 2.28, which it then has
+      # to start on.
       - name: Binary must be standalone
         shell: bash
         run: |
@@ -209,6 +232,24 @@ jobs:
                 fail=1
               fi
             fi
+          elif [ "${{ matrix.static }}" != "true" ]; then
+            echo "== needed libraries"; readelf -d "$asset" | grep NEEDED
+            bad=$(readelf -d "$asset" | sed -n 's/.*Shared library: \[\(.*\)\]/\1/p' \
+                  | grep -Ev '^(libc|libm|libdl|libpthread|librt|ld-linux[^.]*)\.so' || true)
+            if [ -n "$bad" ]; then
+              echo "::error::$asset needs more than glibc from the system:"
+              echo "$bad"; fail=1
+            fi
+            newest=$(objdump -T "$asset" | grep -o 'GLIBC_[0-9.]*' | sort -uV | tail -1)
+            echo "== newest glibc symbol: $newest"
+            if [ "$(printf 'GLIBC_2.28\n%s\n' "$newest" | sort -V | tail -1)" != GLIBC_2.28 ]; then
+              echo "::error::$asset needs $newest, above the 2.28 floor"; fail=1
+            fi
+            for image in almalinux:8 debian:12-slim; do
+              echo "== $image"
+              docker run --rm -v "$PWD/$asset:/rb:ro" "$image" sh -c '/rb --version && /rb --selfcheck' \
+                || { echo "::error::$asset does not run on $image"; fail=1; }
+            done
           else
             # 1. Fully static — no interpreter, so no host loader involvement.
             echo "== file $asset"; file "$asset"
@@ -248,7 +289,7 @@ jobs:
 
             # An old userspace additionally catches accidental dynamic-glibc
             # linkage on x86_64 with a real foreign loader.
-            if [ "${{ matrix.asset }}" = "rb-linux-x86_64" ]; then
+            if [ "${{ matrix.asset }}" = "rb-linux-x86_64-musl" ]; then
               echo "== smoke test under centos:7 (glibc 2.17)"
               docker run --rm --platform linux/amd64 \
                 -v "$PWD/$asset:/rb:ro" centos:7 /rb --version \
@@ -454,6 +495,8 @@ jobs:
           expected=(
             rb-linux-x86_64
             rb-linux-arm64
+            rb-linux-x86_64-musl
+            rb-linux-arm64-musl
             rb-macos-arm64
             rb-windows-x86_64.exe
             install.sh
@@ -477,7 +520,7 @@ jobs:
           # Remove retired architecture binaries from an older run. Leaving one
           # attached would make it look supported even though this workflow did
           # not build or checksum it.
-          expected_rb=(rb-linux-arm64 rb-linux-x86_64 rb-macos-arm64 rb-windows-x86_64.exe)
+          expected_rb=(rb-linux-arm64 rb-linux-arm64-musl rb-linux-x86_64 rb-linux-x86_64-musl rb-macos-arm64 rb-windows-x86_64.exe)
           mapfile -t expected_rb < <(printf '%s\n' "${expected_rb[@]}" | sort)
           mapfile -t actual_rb < <(
             gh api "repos/$GITHUB_REPOSITORY/releases/tags/$tag" \

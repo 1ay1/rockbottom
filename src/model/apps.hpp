@@ -32,21 +32,59 @@ inline std::string_view bundle_of_command(std::string_view cmd) {
     return b.find(" /") == std::string_view::npos ? b : std::string_view{};
 }
 
+// Which program each process belongs to. On macOS a bundle says so. Elsewhere a
+// helper is started by its program from the very same executable, whatever it
+// then calls itself: Firefox's "Isolated Web Co" and "WebExtensions" both run
+// /usr/lib/firefox/firefox, as does the firefox that is their parent.
+class Programs {
+public:
+    explicit Programs(const std::vector<ProcInfo>& procs) {
+        by_pid_.reserve(procs.size());
+        for (const ProcInfo& p : procs) by_pid_.emplace(p.pid, &p);
+    }
+    /// Its identity: a bundle path, or the name of the process that started it all.
+    std::string key_of(const ProcInfo& p) const {
+        if (const auto bundle = bundle_of_command(p.cmd); !bundle.empty()) return std::string(bundle);
+        const std::string_view exe = executable(p);
+        const ProcInfo* top = &p;
+        for (int up = 0; !exe.empty() && up < 32; ++up) {
+            const auto it = by_pid_.find(top->ppid);
+            if (it == by_pid_.end() || it->second == top || executable(*it->second) != exe) break;
+            top = it->second;
+        }
+        return top->name;
+    }
+    static std::string name_of(std::string_view key) { return key.starts_with('/') ? std::string(tray::display_name_of(key)) : std::string(key); }
+
+private:
+    /// The path a command line starts with. Not a shell's: a script that runs
+    /// another is not one program with it.
+    static std::string_view executable(const ProcInfo& p) {
+        std::string_view exe = p.cmd;
+        if (!exe.starts_with('/')) return {};
+        exe = exe.substr(0, exe.find(' '));
+        const std::string_view name = exe.substr(exe.rfind('/') + 1);
+        for (const std::string_view shell : {"sh", "bash", "dash", "zsh", "fish", "ksh", "busybox"}) if (name == shell) return {};
+        return exe;
+    }
+    std::unordered_map<int, const ProcInfo*> by_pid_;
+};
+
 inline std::vector<AppUse> group_apps(const std::vector<ProcInfo>& procs) {
     struct Best { std::size_t at; double score; };
+    const Programs programs(procs);
     std::vector<AppUse> out;
     std::unordered_map<std::string, Best> index;
     for (const ProcInfo& p : procs) {
         if (p.pid == 0) continue;
-        const std::string_view bundle = bundle_of_command(p.cmd);
-        std::string key = bundle.empty() ? p.name : std::string(bundle);
+        std::string key = programs.key_of(p);
         const std::uint64_t mem = p.footprint.value ? p.footprint.value : p.rss.value;
         const double score = p.cpu + static_cast<double>(mem) / 1e9;
         auto [it, fresh] = index.try_emplace(std::move(key), Best{out.size(), -1.0});
         if (fresh) {
             AppUse a;
             a.key = it->first;
-            a.name = bundle.empty() ? p.name : std::string(tray::display_name_of(bundle));
+            a.name = Programs::name_of(a.key);
             out.push_back(std::move(a));
         }
         AppUse& a = out[it->second.at];
@@ -59,12 +97,19 @@ inline std::vector<AppUse> group_apps(const std::vector<ProcInfo>& procs) {
 }
 
 // Every process of the app `p` is part of, by pid; empty when it isn't part of
-// one. The same rule group_apps adds them up by.
+// one, or its processes all go by one name and that says it. The same rule
+// group_apps adds them up by.
 inline std::vector<int> pids_of_app(const std::vector<ProcInfo>& procs, const ProcInfo& p) {
     std::vector<int> out;
-    const std::string_view bundle = bundle_of_command(p.cmd);
-    if (bundle.empty()) return out;
-    for (const ProcInfo& q : procs) if (q.pid > 1 && bundle_of_command(q.cmd) == bundle) out.push_back(q.pid);
+    const Programs programs(procs);
+    const std::string key = programs.key_of(p);
+    bool one_name = !key.starts_with('/');
+    for (const ProcInfo& q : procs) {
+        if (q.pid <= 1 || programs.key_of(q) != key) continue;
+        out.push_back(q.pid);
+        one_name = one_name && q.name == p.name;
+    }
+    if (one_name) return {};
     std::sort(out.begin(), out.end());
     return out;
 }

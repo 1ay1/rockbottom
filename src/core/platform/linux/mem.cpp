@@ -7,51 +7,38 @@
 #include <fstream>
 #include <sstream>
 #include <string>
+#include <string_view>
 #include <unordered_map>
 
 namespace rockbottom {
 
 void Sampler::sample_mem(MemInfo& m) {
-    std::ifstream mi("/proc/meminfo");
-    std::unordered_map<std::string, std::uint64_t> kv;
-    std::string line, key, unit;
-    std::uint64_t val;
-    while (std::getline(mi, line)) {
-        std::istringstream ss(line);
-        // A line that fails to parse must not recycle the PREVIOUS line's
-        // val into this key — only ingest rows whose number actually read.
-        if (!(ss >> key >> val)) continue;
-        ss >> unit;
-        if (!key.empty() && key.back() == ':') key.pop_back();
-        kv[key] = val * 1024;  // kB → bytes
-    }
-    m.total      = Bytes{kv["MemTotal"]};
-    m.available  = Bytes{kv.count("MemAvailable") ? kv["MemAvailable"] : kv["MemFree"]};
-    m.cached     = Bytes{kv["Cached"]};
-    m.buffers    = Bytes{kv["Buffers"]};
-    m.used       = Bytes{m.total.value > m.available.value ? m.total.value - m.available.value : 0};
-    m.swap_total = Bytes{kv["SwapTotal"]};
-    // Only derive used-swap when BOTH fields are present. If SwapFree is missing
-    // (some sandboxed/again-restricted /proc views expose SwapTotal but not
-    // SwapFree), kv[] would default it to 0 and report the swap as 100% full —
-    // a phantom that can trip the verdict's thrashing warning. Absent → 0 used.
-    m.swap_used  = Bytes{(kv.count("SwapTotal") && kv.count("SwapFree")
-                          && kv["SwapTotal"] > kv["SwapFree"])
-                             ? kv["SwapTotal"] - kv["SwapFree"] : 0};
-
-    // Hugepages. meminfo reports counts (already *1024'd above harmlessly —
-    // they're dimensionless counts, so undo the kB scaling), plus Hugepagesize
-    // which IS a size. The leak signature the issue asks for: pages that are
-    // Free but not Rsvd sit reserved in the pool doing nothing, memory the
-    // kernel cannot reclaim for normal use.
-    auto count = [&](const char* k) -> std::uint64_t {
-        auto it = kv.find(k);
-        return it == kv.end() ? 0 : it->second / 1024;  // undo kB scaling
+    // The dozen lines wanted, looked up in the text as it was read: no map of
+    // all fifty, no stream.
+    std::string& text = file_buf_;
+    (void)meminfo_file_.read(text);
+    const auto count = [&](std::string_view key) -> std::uint64_t {
+        std::uint64_t v = 0;
+        (void)sys::line_value(text, key, v);
+        return v;
     };
-    m.huge_total = count("HugePages_Total");
-    m.huge_free  = count("HugePages_Free");
-    m.huge_rsvd  = count("HugePages_Rsvd");
-    m.huge_size  = Bytes{kv.count("Hugepagesize") ? kv["Hugepagesize"] : 0};
+    const auto kb = [&](std::string_view key) { return count(key) * 1024; };   // kB → bytes
+    std::uint64_t available = 0;
+    const bool has_available = sys::line_value(text, "MemAvailable:", available);
+    m.total      = Bytes{kb("MemTotal:")};
+    m.available  = Bytes{has_available ? available * 1024 : kb("MemFree:")};
+    m.cached     = Bytes{kb("Cached:")};
+    m.buffers    = Bytes{kb("Buffers:")};
+    m.used       = Bytes{m.total.value > m.available.value ? m.total.value - m.available.value : 0};
+    m.swap_total = Bytes{kb("SwapTotal:")};
+    const std::uint64_t swap_free = kb("SwapFree:");
+    m.swap_used  = Bytes{m.swap_total.value > swap_free ? m.swap_total.value - swap_free : 0};
+
+    // HugeTLB: counts of pages, and the size of one.
+    m.huge_total = count("HugePages_Total:");
+    m.huge_free  = count("HugePages_Free:");
+    m.huge_rsvd  = count("HugePages_Rsvd:");
+    m.huge_size  = Bytes{kb("Hugepagesize:")};
     std::uint64_t idle_pages = m.huge_free > m.huge_rsvd ? m.huge_free - m.huge_rsvd : 0;
     m.huge_idle  = Bytes{idle_pages * m.huge_size.value};
 
@@ -64,18 +51,22 @@ void Sampler::sample_mem_rates(MemInfo& m, double dt) {
     // /proc/vmstat pswpin/pswpout are cumulative PAGE counts. Their delta is
     // live paging traffic — the true "thrashing" signal. A machine can sit at
     // 60% swap harmlessly for weeks; it cannot page 50MB/s harmlessly.
-    std::ifstream vs("/proc/vmstat");
-    std::string key;
-    std::uint64_t val, in = 0, out = 0, pgin = 0, pgout = 0, faults = 0;
-    std::uint64_t numa_hint = 0;
-    while (vs >> key >> val) {
-        if (key == "pswpin") in = val;
-        else if (key == "pswpout") out = val;
-        else if (key == "pgpgin") pgin = val;      // file-backed page-ins (kB units)
-        else if (key == "pgpgout") pgout = val;
-        else if (key == "pgfault") faults = val;   // all minor+major faults
-        else if (key == "numa_hint_faults") numa_hint = val;  // auto-NUMA balancer churn
-    }
+    std::string& text = file_buf_;
+    (void)vmstat_file_.read(text);
+    std::uint64_t in = 0, out = 0, pgin = 0, pgout = 0, faults = 0, numa_hint = 0;
+    (void)sys::line_value(text, "pswpin ", in);
+    (void)sys::line_value(text, "pswpout ", out);
+    (void)sys::line_value(text, "pgpgin ", pgin);       // file-backed page-ins (kB units)
+    (void)sys::line_value(text, "pgpgout ", pgout);
+    (void)sys::line_value(text, "pgfault ", faults);    // all minor+major faults
+    (void)sys::line_value(text, "numa_hint_faults ", numa_hint);   // auto-NUMA balancer churn
+    // Pages the kernel took back from whoever had them. While that goes on,
+    // what a process holds can shrink without it running (see sample_procs).
+    std::uint64_t stolen = 0, part = 0;
+    for (const char* key : {"pgsteal_kswapd ", "pgsteal_direct ", "pgsteal_khugepaged "})
+        if (sys::line_value(text, key, part)) stolen += part;
+    if (!first_ && (stolen != prev_pgsteal_ || out != prev_pswpout_)) mem_taken_at_ = std::chrono::steady_clock::now();
+    prev_pgsteal_ = stolen;
     // vmstat counts pswpin/pswpout in PAGES — use the real kernel page size
     // (16K on new Android, 64K on some ARM64 server kernels), not a hardcoded
     // 4096: the swap-traffic rate feeds the verdict's thrashing thresholds in
@@ -97,11 +88,12 @@ void Sampler::sample_mem_rates(MemInfo& m, double dt) {
     // one tiny sysctl file — so a runtime toggle is reflected immediately.
     std::uint64_t dnh = numa_hint > prev_numa_hint_faults_ ? numa_hint - prev_numa_hint_faults_ : 0;
     m.numa_hint_faults_ps = first_ || dt <= 0 ? 0.0 : static_cast<double>(dnh) / dt;
-    {
+    if (first_ || slow_tick_ % 16 == 0) {   // a setting: nobody turns it every second
         std::string nb = procfs::trim(procfs::first_line(
             procfs::slurp("/proc/sys/kernel/numa_balancing")));
-        m.numa_on = !nb.empty() && nb != "0";
+        numa_on_ = !nb.empty() && nb != "0";
     }
+    m.numa_on = numa_on_;
     prev_pswpin_ = in;
     prev_pswpout_ = out;
     prev_pgin_ = pgin;

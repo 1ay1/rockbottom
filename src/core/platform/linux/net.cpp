@@ -8,6 +8,7 @@
 #include <fstream>
 #include <sstream>
 #include <string>
+#include <string_view>
 #include <unordered_set>
 
 namespace rockbottom {
@@ -15,19 +16,23 @@ namespace rockbottom {
 using namespace procfs;
 
 void Sampler::sample_net(std::vector<NetIface>& nets, double dt) {
-    std::ifstream nd("/proc/net/dev");
-    std::string line;
-    std::getline(nd, line); std::getline(nd, line);  // two header lines
+    std::string& text = file_buf_;
+    (void)netdev_file_.read(text);
     std::unordered_set<std::string> seen;   // ifaces present THIS tick
-    while (std::getline(nd, line)) {
+    // Whether a link is up is asked every few ticks: it is a file per
+    // interface, and what moves on it shows in the rates at once anyway.
+    const bool ask_links = first_ || slow_tick_ % 3 == 0;
+    for (std::size_t at = 0, lines = 0; at < text.size(); ++lines) {
+        const std::size_t end = std::min(text.find('\n', at), text.size());
+        const std::string_view line(text.data() + at, end - at);
+        at = end + 1;
+        if (lines < 2) continue;   // two header lines
         auto colon = line.find(':');
-        if (colon == std::string::npos) continue;
-        std::string name = trim(line.substr(0, colon));
+        if (colon == std::string_view::npos) continue;
+        std::string name = trim(std::string(line.substr(0, colon)));
         seen.insert(name);
-        std::istringstream ss(line.substr(colon + 1));
         std::array<std::uint64_t, 16> f{};
-        int n = 0;
-        while (n < 16 && (ss >> f[static_cast<std::size_t>(n)])) ++n;
+        (void)sys::line_numbers(line.substr(colon + 1), f);
         std::uint64_t rx = f[0], tx = f[8];
         // /proc/net/dev fields after the colon: rx = bytes,packets,errs,drop,
         // fifo,frame,compressed,multicast; tx = bytes,packets,errs,drop,…
@@ -43,10 +48,14 @@ void Sampler::sample_net(std::vector<NetIface>& nets, double dt) {
         // down. "unknown" counts as up — loopback and many virtual ifaces
         // report it while fully functional.
         {
-            std::string op = trim(first_line(slurp(
-                ("/sys/class/net/" + name + "/operstate").c_str())));
-            iface.up = op.empty() ? (rx || tx || name == "lo")   // sysfs blocked (Termux)
-                                  : (op == "up" || op == "unknown");
+            auto link = net_up_.find(name);
+            if (ask_links || link == net_up_.end()) {
+                std::string op = trim(first_line(slurp(
+                    ("/sys/class/net/" + name + "/operstate").c_str())));
+                link = net_up_.insert_or_assign(name, op.empty() ? -1 : (op == "up" || op == "unknown") ? 1 : 0).first;
+            }
+            iface.up = link->second < 0 ? (rx || tx || name == "lo")   // sysfs blocked (Termux)
+                                        : link->second == 1;
         }
         auto [prx, ptx] = prev_net_.count(name) ? prev_net_[name] : std::pair{rx, tx};
         Bytes drx{rx > prx ? rx - prx : 0}, dtx{tx > ptx ? tx - ptx : 0};
@@ -88,6 +97,7 @@ void Sampler::sample_net(std::vector<NetIface>& nets, double dt) {
         it = seen.count(it->first) ? std::next(it) : prev_net_pkts_.erase(it);
     for (auto it = prev_net_errs_.begin(); it != prev_net_errs_.end(); )
         it = seen.count(it->first) ? std::next(it) : prev_net_errs_.erase(it);
+    std::erase_if(net_up_, [&](const auto& kv) { return !seen.contains(kv.first); });
 
     // Surface only interfaces that have ever moved bytes, busiest first.
     // Loopback earns a row only while it's actually carrying traffic — a

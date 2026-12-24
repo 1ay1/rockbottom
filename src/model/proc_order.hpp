@@ -40,6 +40,7 @@ struct OrderedProcs {
     std::vector<bool>            has_kids;   // row heads a subtree
     std::vector<bool>            collapsed;  // row's subtree is folded
     std::vector<int>             hidden;     // descendants hidden under a collapsed row
+    std::vector<int>             below;      // descendants, hidden or not
     // Filter-in-tree: a row kept ONLY because a descendant matched (it doesn't
     // match the filter itself) is CONTEXT — the renderer dims it so the matched
     // leaf's lineage stays legible without pretending the ancestor is a hit.
@@ -311,6 +312,7 @@ inline OrderedProcs order_tree(const std::vector<const ProcInfo*>& all,
         out.has_kids.push_back(kids_exist);
         out.collapsed.push_back(kids_exist && is_collapsed);
         out.hidden.push_back(kids_exist && is_collapsed ? subtree_n[node->pid] : 0);
+        out.below.push_back(subtree_n[node->pid]);
         out.context.push_back(!is_match[node->pid]);
         out.sub_cpu.push_back(sub_cpu[node->pid]);
         out.sub_mem.push_back(sub_mem[node->pid]);

@@ -333,14 +333,14 @@ struct Everything : Kit {
         const std::size_t all = table.rows.size();
         const std::string count = m.all_query.text.empty() ? std::to_string(all) + " " + (all == 1 ? table.one : table.many) : std::to_string(shown.size()) + " of " + std::to_string(all);
         Node body = shown.empty() ? (v(node(glyph(Icon::search, 22, t.text_disabled)), node(txt(all ? "Nothing matches" : table.empty, Tier::body, t.text_secondary, true))) | gap(8) | center | grow(1) | width(pct(100))).build()
-                                  : (h(node(scroll_view(ctx(), "all", m.all_scroll, v(virtual_list(m.all_scroll, static_cast<int>(shown.size()), to_px(kRow), row)) | width(pct(100)),
+                                  : (h(node(scroll_view(ctx(), "all", m.all_scroll, v(virtual_list(m.all_scroll, static_cast<int>(shown.size()), to_px(kRow), row)) | width(pct(100)) | skip_tab,
                                                         [](ScrollOp op) { return change([op](Model& x) { op(x.all_scroll); }); }))) | grow(1) | height(0) | width(pct(100)) | min_size(0, 0)).build();
         std::vector<Node> hint = list(filling(txt(m.toast.empty() ? is_processes(m.all) ? "Search as on the Processes page: cpu:>5, mem:>1g, user:me, !not" : "Arrows choose, Enter opens" : m.toast, Tier::fine, m.toast.empty() ? t.text_disabled : t.text_primary)));
         if (iw > 520) hint.push_back(aside("Esc closes"));
         std::vector<Node> parts = list(
             (h(v(node(txt(table.title, Tier::title, t.text_primary, true)), node(txt(count, Tier::small, t.text_secondary))) | gap(3) | grow(1) | width(0) | min_size(0, 0),
                node(close_button(change([](Model& x) { x.all = All::None; })))) | width(pct(100)) | height(46) | shrink(0)).build(),
-            (h(node(text_field(t, m.all_query, true, node_id("all-query"), "Search", to_px(t.type(Tier::small))))) | width(pct(100)) | shrink(0)).build(),
+            (h(node(text_field(t, m.all_query, true, node_id("all-query"), "Search", to_px(t.type(Tier::small))))) | width(pct(100)) | shrink(0) | skip_tab).build(),
             (h(std::move(heads)) | gap(12) | align(Align::center) | height(kHead) | pad(0, 6 + bar_room(), 0, 8) | width(pct(100)) | shrink(0)).build(),
             std::move(body),
             (h(std::move(hint)) | gap(8) | align(Align::center) | height(16) | width(pct(100)) | shrink(0)).build());

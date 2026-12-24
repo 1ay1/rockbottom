@@ -7,12 +7,14 @@
 
 #include "../src/gui/app.hpp"
 #include "../src/gui/kit.hpp"
+#include "../src/gui/panel.hpp"
 
 #include <mayag/app/simulate.hpp>
 
 #include <chrono>
 #include <csignal>
 #include <cstdio>
+#include <filesystem>
 #include <string>
 #include <thread>
 #include <type_traits>
@@ -57,7 +59,45 @@ struct Bench {
         app.settle(2s);
         app.settle(2s);
     }
-    static AppConfig config(Vec2 size) { AppConfig c; c.size = size; c.log_renderer = false; return c; }
+    static AppConfig config(Vec2 size) { AppConfig c; c.size = size; c.log_renderer = false; c.keyboard_navigation = true; return c; }   // as main.cpp has it
+
+    // ── the keyboard ──
+    [[nodiscard]] std::uint64_t focus() { return app.input().focused(); }
+    /// The node with that id, in the page or in a sheet over it.
+    [[nodiscard]] const Node* node_of(std::uint64_t id) {
+        if (id == 0) return nullptr;
+        if (const Node* n = app.host().tree().find(id)) return n;
+        for (const auto& o : app.host().overlays().items()) if (const Node* n = o.content.find(id)) return n;
+        return nullptr;
+    }
+    /// Whether focus is on something inside the sheet of that name.
+    [[nodiscard]] bool focus_in(const char* sheet) {
+        for (const auto& o : app.host().overlays().items()) if (o.id == node_id(sheet)) return focus() != 0 && o.content.find(focus()) != nullptr;
+        return false;
+    }
+    [[nodiscard]] static bool says(const Node& n, const std::string& words) {
+        if (n.kind() == NodeKind::text && n.text() == words) return true;
+        for (const auto& k : n.children()) if (says(k, words)) return true;
+        return false;
+    }
+    /// Tab until focus is on the control with these words; false if it never is.
+    bool tab_to(const std::string& words) {
+        for (int i = 0; i < 80; ++i) {
+            key(Key::tab);
+            if (const Node* n = node_of(focus()); n && says(*n, words)) return true;
+        }
+        return false;
+    }
+    /// Every stop Tab makes from where focus is now until it is back at the first.
+    std::vector<std::uint64_t> stops() {
+        std::vector<std::uint64_t> all;
+        for (int i = 0; i < 200; ++i) {
+            key(Key::tab);
+            if (!all.empty() && focus() == all.front()) break;
+            all.push_back(focus());
+        }
+        return all;
+    }
 
     void feed() {
         Snapshot s;
@@ -280,8 +320,247 @@ void test_about() {
     check(b.m().about_t >= kAboutRuns && b.app.settle(2s), "and comes to rest, after which nothing is drawn");
     b.key(Key::space);
     check(b.m().about_t < 5, "Space plays it again");
+    b.app.wait(3s);
+    b.click(b.app.host().center_of(node_id("about-scene")));
+    check(b.m().blasts.size() == 1, "a click blows the letters apart");
+    b.app.wait(30s);
+    check(b.m().blasts.empty() && b.app.settle(2s), "they come home, and it rests again");
     b.key(Key::escape);
     check(!b.m().about, "Esc closes it");
+}
+
+void test_refresh() {
+    std::printf("how often it looks\n");
+    Bench b(family(900000));
+    b.app.type("<");
+    check(g_refresh.load() == 1250 && b.m().toast == "Refreshing every 1.25 s", "< is slower, and says so");
+    b.app.type(">");
+    b.app.type(">");
+    check(g_refresh.load() == 750, "> is faster");
+    for (int i = 0; i < 9; ++i) b.app.type(">");
+    check(g_refresh.load() == kFastest, "down to a quarter of a second");
+    check(saved_rest().refresh == kFastest, "it is remembered");
+    check(b.press("Refresh") && b.open("sheet-rates"), "the sidebar has a menu for it");
+    b.key(Key::escape);
+    check(!b.m().rates, "which Esc closes");
+    App::Model m;
+    for (int i = 0; i <= 10; ++i) m.cpu.push(i / 10.0);
+    App::set_refresh(m, 500);
+    check(m.cpu.v.size() == 6 && m.cpu.v.front() < 0.01f && m.cpu.v.back() > 0.99f, "what charts show keeps its length in time");
+    App::set_refresh(m, 1000);
+    check(period_text(250) == "0.25 s" && period_text(1500) == "1.5 s" && period_text(5000) == "5 s", "periods read well");
+}
+
+void test_fonts() {
+    std::printf("fonts\n");
+    Bench b(family(900000));
+    b.app.type("F");
+    check(b.m().fonts && App::has_field(b.m()), "F opens them, ready to search");
+    const auto shown = App::shown_fonts(b.m());
+    check(!shown.empty() && shown.front() == nullptr, "rb's own choice comes first");
+    if (shown.size() > 2) {
+        b.key(Key::down);
+        check(b.m().font == shown[1]->name, "an arrow wears the next at once");
+        b.key(Key::escape);
+        check(!b.m().fonts && b.m().font.empty(), "Esc goes back to the one before");
+        b.app.type("F");
+        b.key(Key::down);
+        b.key(Key::enter);
+        check(!b.m().fonts && b.m().font == shown[1]->name && saved_rest().font == shown[1]->name, "Enter keeps it, for next time too");
+        b.app.type("F");
+        b.key(Key::up);
+        b.key(Key::enter);
+        check(b.m().font.empty() && saved_rest().font.empty(), "and there is a way back");
+    }
+    b.app.type("F");
+    b.app.type("no such font");
+    check(App::shown_fonts(b.m()).empty(), "a search can find nothing");
+    b.key(Key::escape);
+    check(b.m().fonts && b.m().font_query.text.empty(), "Esc clears it first");
+    b.key(Key::escape);
+}
+
+/// The whole window without a mouse: Tab goes to every button and to nothing
+/// else, stays in what is open, and brings what it lands on into sight; menus
+/// and dialogs take the arrows; and what a key opens is where the key was.
+void test_keyboard() {
+    std::printf("the keyboard\n");
+    Bench b(family(900000));
+    const auto is_button = [&](std::uint64_t id) {
+        const Node* n = b.node_of(id);
+        if (!n || !n->cascade()) return false;
+        for (const auto& h : n->cascade()->handlers) if (h.on == On::click) return true;
+        return false;
+    };
+    {
+        const auto all = b.stops();
+        bool buttons = !all.empty(), rows = false;
+        for (const auto id : all) {
+            buttons &= is_button(id);
+            for (const int pid : {1, 900000, kFirst, kSecond, kLone}) rows |= id == node_id("proc", static_cast<std::size_t>(pid));
+        }
+        check(all.size() >= 16 && all.size() < 60, "Tab goes round the window's buttons, and comes back");
+        check(buttons, "it stops at nothing that can't be pressed");
+        check(!rows, "and passes the rows by: those are the arrows'");
+    }
+    b.key(Key::escape);
+    check(b.tab_to("Memory"), "Tab reaches the sidebar");
+    b.key(Key::enter);
+    check(b.m().page == Page::Memory, "Enter presses what has focus");
+    b.key(Key::tab, {.shift = true});
+    b.key(Key::space);
+    check(b.m().page == Page::Cpu, "Shift+Tab goes back, and Space presses too");
+    b.type("3");
+    check(b.tab_to("Mine") && b.focus() != 0, "Tab reaches the filters");
+    b.key(Key::escape);
+    check(b.focus() == 0, "Esc lets go of focus, so Space is the pause again");
+    check(b.tab_to("Mine"), "and it is found again");
+    b.type("/");
+    check(b.m().typing && b.focus() == 0, "typing a filter lets go of it too");
+    b.key(Key::escape);
+
+    // a sheet has the keyboard while it is open
+    b.type("?");
+    check(b.open("sheet-keys"), "? opens the shortcuts");
+    b.key(Key::tab);
+    check(b.focus_in("sheet-keys"), "Tab stays inside an open sheet");
+    b.key(Key::tab);
+    check(b.focus_in("sheet-keys"), "and goes round in it");
+    b.key(Key::enter);
+    check(!b.m().help, "Enter on its close button closes it");
+    b.key(Key::f1);
+    check(b.m().help, "F1 opens them too");
+    b.key(Key::f1);
+    check(!b.m().help, "and puts them away");
+
+    // the row's menu, by key
+    b.key(Key::down);
+    const int chosen = b.m().selected;
+    b.key(Key::menu);
+    check(chosen && b.m().menu == chosen && b.open("sheet-menu"), "the Menu key opens the chosen row's menu");
+    check(b.m().menu_anchor == node_id("proc", static_cast<std::size_t>(chosen)), "under its row, not where the pointer last was");
+    check(b.focus() == node_id("menu", std::size_t{0}), "with its first entry ready");
+    b.key(Key::down);
+    check(b.focus() == node_id("menu", std::size_t{1}), "the arrows move in it");
+    b.key(Key::up);
+    b.key(Key::enter);
+    check(b.m().opened == chosen && !b.m().menu, "and Enter does what the entry says");
+    b.key(Key::tab);
+    check(b.focus_in("sheet-process"), "Tab moves in a process's window");
+    b.key(Key::escape);
+    check(!b.m().opened, "Esc closes it");
+    b.key(Key::f10, {.shift = true});
+    check(b.m().menu == chosen, "Shift+F10 is the Menu key where there is none");
+    b.key(Key::escape);
+    check(!b.m().menu, "Esc closes a menu");
+
+    // a dialog
+    b.key(Key::x);
+    check(b.m().pending.has_value(), "x asks before ending");
+    b.key(Key::right);
+    check(b.focus_in("sheet-ask"), "the arrows move between a dialog's buttons");
+    b.key(Key::escape);
+    check(!b.m().pending, "Esc takes the question back");
+
+    // a menu opened from a button hangs from the button
+    check(b.tab_to("Refresh"), "Tab reaches the tools");
+    const std::uint64_t tool = b.focus();
+    b.key(Key::enter);
+    check(b.m().rates && b.m().menu_anchor == tool, "a menu a key opens hangs from its button");
+    const int before = g_refresh.load();
+    b.key(Key::down);
+    check(b.focus_in("sheet-rates"), "the arrows go into it");
+    b.key(Key::enter);
+    check(g_refresh.load() != before, "and Enter picks");
+    b.app.send(App::Msg{App::change([before](App::Model& x) { App::set_refresh(x, before); x.rates = false; })});
+    b.app.settle(2s);
+    b.click(b.row(900000), MouseButton::right);
+    check(b.m().menu == 900000 && b.m().menu_anchor == 0, "one the mouse opens is at the pointer");
+    b.key(Key::escape);
+
+    // a drawer has the keyboard as a sheet has
+    b.type("T");
+    check(b.m().picking, "T opens the themes");
+    {
+        const auto all = b.stops();
+        const Node* drawer = b.app.host().tree().find(node_id("gallery"));   // of the tree as it is now
+        bool inside = drawer != nullptr && !all.empty();
+        for (const auto id : all) inside &= drawer->find(id) != nullptr;
+        check(inside && all.size() < 12, "Tab stays in an open drawer, at its few buttons");
+        check(b.tab_to("Light"), "its kinds among them");
+        b.key(Key::enter);
+        check(b.m().look_kind == 2, "which Enter picks");
+    }
+    b.key(Key::escape);
+    check(!b.m().picking, "Esc leaves it");
+
+    // the arrows scroll a page, and Tab brings what it lands on into sight
+    Bench low(family(900000), {900, 460});
+    low.type("1");
+    low.app.settle(2s);
+    const auto& page = low.m().page_scroll;
+    check(page.max_offset.y > 40 && page.offset.y == 0, "a page taller than its window");
+    low.key(Key::down);
+    check(page.offset.y > 0, "the down arrow goes down it");
+    low.key(Key::up);
+    check(page.offset.y == 0, "and up goes back");
+    low.key(Key::page_down);
+    check(page.offset.y > 100, "Page Down by a screen");
+    low.key(Key::home);
+    {
+        const Node* port = low.app.host().tree().find(node_id("page"));
+        bool seen = port != nullptr, moved = false;
+        int in_page = 0;
+        for (int i = 0; i < 80 && seen; ++i) {
+            low.key(Key::tab);
+            low.app.settle(2s);
+            port = low.app.host().tree().find(node_id("page"));
+            const Node* at = port ? port->find(low.focus()) : nullptr;
+            if (!at) continue;
+            ++in_page;
+            moved |= page.offset.y > 0;
+            const Rect f = at->frame(), v = port->frame();
+            if (f.size.y < v.size.y) seen &= f.top() >= v.top() - 1 && f.bottom() <= v.bottom() + 1;
+        }
+        check(in_page > 3, "Tab goes into the page");
+        check(seen, "what it lands on is in sight");
+        check(moved, "scrolled there if it wasn't");
+    }
+}
+
+void test_tree() {
+    std::printf("the tree\n");
+    auto procs = family(900000);
+    procs.push_back(proc(2, 0, "kthreadd", 0));
+    procs.push_back(proc(3, 2, "kworker", 0));
+    Bench b(procs);
+    b.key(Key::t);
+    check(b.m().tree && b.m().folded.contains(2), "kernel threads start out folded");
+    b.click(b.app.host().center_of(node_id("fold", 2)));
+    check(!b.m().folded.contains(2), "pressing a node unfolds it");
+    b.app.type("-");
+    check(!b.m().folded.contains(kFirst), "- leaves a busy branch open");
+    b.app.type("+");
+    check(b.m().folded.empty(), "+ opens everything");
+    App::Model m;
+    m.snap.procs = procs;
+    m.have = m.tree = true;
+    App::plant(m);
+    m.filter.insert("kworker");
+    const auto found = App::order(m);
+    check(std::any_of(found.procs.begin(), found.procs.end(), [](const ProcInfo* p) { return p->pid == 3; }), "a search looks into what rb folded itself");
+    m.filter = {};
+    m.selected = 900000;
+    App::along_tree(m, true);
+    check(m.selected == kFirst && !m.folded.contains(900000), "right goes in, to the first of its children");
+    App::along_tree(m, false);
+    check(m.selected == 900000, "left goes back out");
+    App::along_tree(m, false);
+    check(m.selected == 900000 && m.folded.contains(900000), "and then folds it");
+    App::along_tree(m, true);
+    check(m.selected == 900000 && !m.folded.contains(900000), "which right undoes first");
+    App::go_to(m, 1);
+    check(m.selected == 1 && m.scroll.offset.y == 0, "a name in the heading's path leads to its row");
 }
 
 /// A sample is one frame: figures change, nothing fades or slides to them. The
@@ -387,6 +666,30 @@ void test_zoom() {
     twice({600, 36});
     check(zooms == 2, "nor when a sheet lies over it");
     g_desk.zoom = nullptr;
+}
+
+/// On a desktop that draws no title bars the window has its own.
+void test_bare() {
+    std::printf("a title bar of its own\n");
+    g_desk.bare = [] { return true; };
+    {
+        Bench b(family(900000));
+        b.app.wait(1s);
+        const float right = b.app.window().size().x - 14;
+        const auto moves = [&] { return b.app.window().moves(); };
+        b.click({600, 16});
+        check(moves() == 1, "pressing the strip moves the window");
+        b.click({600, 60});
+        check(moves() == 1, "pressing the banner doesn't");
+        b.click({right - 78, 18});
+        check(b.app.window().minimizes() == 1 && moves() == 1, "the first button minimizes it, and is no handle");
+        b.click({right - 46, 18});
+        check(b.app.window().maximized(), "the second makes it as large as the screen");
+        b.type("?");
+        b.click({600, 16});
+        check(moves() == 1, "under a sheet the strip is covered");
+    }
+    g_desk.bare = nullptr;
 }
 
 void test_power() {
@@ -541,10 +844,63 @@ void test_reuse() {
 
 #endif
 
+/// The tray icon's panel: the same App, which leads to the window.
+void test_panel() {
+    std::printf("the panel of the tray icon\n");
+    const auto left = [] { return std::exchange(g_panel_left, std::nullopt).value_or("(nowhere)"); };
+    const auto app_row = [](Bench& b, int pid) { return b.app.host().center_of(node_id("panel-app", static_cast<std::size_t>(pid))); };
+    g_panel = true;
+    const Vec2 size = panel_size(0, 1.0f);
+    {
+        Bench b(family(900000), size);
+        check(b.m().page == Page::Overview, "digits go to no page in it");
+        b.click(app_row(b, kLone), MouseButton::right);
+        check(b.m().menu == kLone && b.open("sheet-menu"), "the other button opens the menu of a process");
+        b.key(Key::escape);
+        check(b.m().menu == 0 && !g_panel_left, "which Esc closes, and not the panel");
+        b.click(app_row(b, kLone) + Vec2{size.x * 0.5f - 47, 0});
+        check(b.m().pending && b.m().pending->pids == std::vector<int>{kLone}, "the cross asks before it ends an app");
+        b.key(Key::escape);
+        check(!b.m().pending && !g_panel_left, "and Esc is no");
+        b.key(Key::enter);
+        check(left().empty(), "Enter leads to the window");
+    }
+    {
+        Bench b(family(900000), size);
+        b.click(app_row(b, kLone));
+        check(left().ends_with(":" + std::to_string(kLone)), "an app leads to the window of it");
+    }
+    {
+        Bench b(family(900000), size);
+        b.press("Memory");
+        check(left() == "memory", "a dial to its page");
+    }
+    g_panel = false;
+#if defined(__linux__)
+    using mayag::platform::place_popover;
+    const Vec2 full{1400, 900}, want{400, 700};
+    const auto at = [&](Vec2 usable, std::optional<Vec2> p) { return place_popover(full, usable, p, want); };
+    check(at({1400, 866}, Vec2{700, 17}) == Rect{500, 34, 400, 700}, "below a bar at the top, centred on the pointer");
+    check(at({1400, 866}, Vec2{1390, 883}) == Rect{1000, 166, 400, 700}, "above one at the bottom, inside the screen");
+    check(at({1360, 900}, Vec2{20, 880}) == Rect{40, 200, 400, 700} && at({1360, 900}, Vec2{1380, 20}) == Rect{960, 0, 400, 700}, "beside one at either side");
+    check(at(full, Vec2{700, 15}) == Rect{500, 30, 400, 700}, "clear of a bar that keeps no room for itself");
+    check(at({1400, 866}, Vec2{700, 450}) == Rect{1000, 34, 400, 700} && at({1400, 866}, std::nullopt) == Rect{1000, 34, 400, 700}, "in the corner when it wasn't the bar that asked");
+    check(place_popover({1024, 600}, {1024, 570}, Vec2{500, 10}, want) == Rect{300, 30, 400, 570}, "no taller than the screen has room for");
+#endif
+}
+
 }  // namespace
 
 int main() {
     std::setvbuf(stdout, nullptr, _IONBF, 0);
+    // what it saves is not the user's
+    const auto home = std::filesystem::temp_directory_path() / ("rb-gui-tests-" + std::to_string(self_pid()));
+#if defined(_WIN32)
+    _putenv_s("APPDATA", home.string().c_str());
+#else
+    ::setenv("XDG_CONFIG_HOME", home.string().c_str(), 1);
+    ::setenv("HOME", home.string().c_str(), 1);
+#endif
     test_window();
     test_menu();
     test_reach();
@@ -553,11 +909,17 @@ int main() {
     test_one_sheet();
     test_fields();
     test_about();
+    test_refresh();
+    test_fonts();
+    test_tree();
+    test_keyboard();
     test_told();
     test_quiet();
     test_scrollbar();
     test_past();
     test_zoom();
+    test_bare();
+    test_panel();
     test_power();
     test_several();
     test_small();
@@ -566,6 +928,8 @@ int main() {
     test_stubborn();
     test_reuse();
 #endif
+    std::error_code gone;
+    std::filesystem::remove_all(home, gone);
     std::printf(fails ? "%d FAILED\n" : "all passed\n", fails);
     return fails ? 1 : 0;
 }

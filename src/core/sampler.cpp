@@ -30,7 +30,7 @@ std::string signal_process(int pid, int sig) {
     // group. A corrupted selection must never fan a signal out that way —
     // this UI only ever targets one real, listed process.
     if (pid <= 0) return "invalid process id";
-    if (::kill(pid, sig) == 0) return {};
+    if (::kill(pid, sig) == 0) { Sampler::note_touched(); return {}; }
     switch (errno) {
         case EPERM: return "permission denied — not your process";
         case ESRCH: return "process no longer exists";
@@ -46,7 +46,7 @@ std::string renice_process(int pid, int nice) {
     if (nice < -20) nice = -20;
     if (nice > 19)  nice = 19;
     errno = 0;
-    if (::setpriority(PRIO_PROCESS, static_cast<id_t>(pid), nice) == 0) return {};
+    if (::setpriority(PRIO_PROCESS, static_cast<id_t>(pid), nice) == 0) { Sampler::note_touched(); return {}; }
     switch (errno) {
         case EPERM:
         case EACCES: return "permission denied — raising priority needs privilege";
@@ -54,6 +54,14 @@ std::string renice_process(int pid, int nice) {
         default:     return "renice failed";
     }
 }
+
+namespace {
+double phase_clock_ms() {
+    timespec ts{};
+    ::clock_gettime(CLOCK_THREAD_CPUTIME_ID, &ts);
+    return static_cast<double>(ts.tv_sec) * 1e3 + static_cast<double>(ts.tv_nsec) / 1e6;
+}
+}  // namespace
 
 int self_pid() { return static_cast<int>(::getpid()); }
 double self_cpu_ms() {
@@ -78,7 +86,43 @@ Sampler::Sampler() {
 // Windows: no sysconf. The page size comes from GetSystemInfo inside the
 // backend's read_static(); clk_tck_ is unused there (CPU times are 100ns).
 Sampler::Sampler() { read_static(); }
+namespace {
+double phase_clock_ms() { return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now().time_since_epoch()).count(); }
+}  // namespace
 #endif
+
+namespace {
+
+/// RB_PHASE's books: per collector, how often it ran and the CPU it took.
+struct PhaseBook {
+    struct Row { const char* name; long runs = 0; double ms = 0, worst = 0; };
+    std::vector<Row> rows;
+    const char* to = nullptr;
+    std::chrono::steady_clock::time_point since = std::chrono::steady_clock::now();
+    ~PhaseBook() {
+        if (rows.empty()) return;
+        std::FILE* f = to[0] == '/' ? std::fopen(to, "w") : stderr;
+        if (!f) return;
+        const double secs = std::chrono::duration<double>(std::chrono::steady_clock::now() - since).count();
+        double all = 0;
+        for (const Row& r : rows) all += r.ms;
+        std::fprintf(f, "%-12s %6s %10s %10s %10s\n", "collector", "runs", "ms each", "worst", "ms/s");
+        for (const Row& r : rows)
+            std::fprintf(f, "%-12s %6ld %10.3f %10.3f %10.3f\n", r.name, r.runs, r.ms / static_cast<double>(r.runs), r.worst, r.ms / secs);
+        std::fprintf(f, "%-12s %6s %10s %10s %10.3f   over %.1f s\n", "all", "", "", "", all / secs, secs);
+        if (f != stderr) std::fclose(f);
+    }
+};
+
+void phase_note(const char* name, double ms, const char* to) {
+    static PhaseBook book;
+    book.to = to;
+    for (auto& r : book.rows)
+        if (r.name == name) { ++r.runs; r.ms += ms; r.worst = std::max(r.worst, ms); return; }
+    book.rows.push_back({name, 1, ms, ms});
+}
+
+}  // namespace
 
 // Stamp every logical core with the class + physical id discovered once at
 // read_static(), then recompute the cluster tallies from what was actually
@@ -143,13 +187,19 @@ Snapshot Sampler::sample(SortKey sort, bool fast) {
     s.system = system_;
     s.uptime_sec = uptime_sec();
 
-    // Env-gated phase timing (RB_PHASE=1): prints per-collector ms to stderr.
-    // Debug aid only; zero cost when the var is unset.
-    static const bool kPhase = [] { const char* e = std::getenv("RB_PHASE"); return e && *e && *e != '0'; }();
-    auto pnow = [] { return std::chrono::steady_clock::now(); };
-    auto pms = [](auto a, auto b) { return std::chrono::duration<double, std::milli>(b - a).count(); };
-    auto pt = pnow();
-    auto phase = [&](const char* nm) { if (kPhase) { auto n = pnow(); std::fprintf(stderr, "  %-14s %.3f ms\n", nm, pms(pt, n)); pt = n; } };
+    // Env-gated phase accounting (RB_PHASE=1, or a file to write to): what
+    // each collector cost in CPU time, user and kernel, and how often it ran,
+    // as a table when the program ends. CPU time, not wall: it doesn't move
+    // with how busy the machine is. Zero cost when the var is unset.
+    static const char* const kPhaseTo = [] { const char* e = std::getenv("RB_PHASE"); return e && *e && *e != '0' ? e : nullptr; }();
+    static const bool kPhase = kPhaseTo != nullptr;
+    double pt = kPhase ? phase_clock_ms() : 0;
+    auto phase = [&](const char* nm) {
+        if (!kPhase) return;
+        const double n = phase_clock_ms();
+        phase_note(nm, n - pt, kPhaseTo);
+        pt = phase_clock_ms();
+    };
 
     // Fast, genuinely per-tick metrics: CPU, memory, network, disk I/O rates,
     // GPU. These change every frame and must run every tick.
@@ -266,13 +316,6 @@ Snapshot Sampler::sample(SortKey sort, bool fast) {
         gpu_metrics::attribute_core_power(s.cpu, apu_now_->core_w, core_id_siblings_);
     }
 
-    // SNAPPY: the per-fd socket scan is the single most expensive collector and
-    // listening ports change slowly, so refresh it on a wall-clock cadence
-    // (~1.5s) and reuse the cached pid_ports_ map in between. First sample
-    // always runs it — UNLESS this is a fast startup prime, where we skip it so
-    // the first paint doesn't wait on walking every process's fd table.
-    if (!fast && !light && want_ports_.load(std::memory_order_relaxed) && due(ports_at_, ms(1500))) sample_ports();
-    phase("ports");
     // Processes are timed from when THEY were last read, not from the top of
     // the tick. The collectors above can take a while (the first sensor sweep on
     // macOS is ~360ms), and with the tick's dt that time would count as CPU
@@ -284,18 +327,40 @@ Snapshot Sampler::sample(SortKey sort, bool fast) {
         sample_procs(s, sort, procs_dt);
     }
     phase("procs");
-    // Attach the connection table (collected during the throttled ports scan)
-    // and stamp each row with its owning process's name for the UI.
+    // Who listens on which port changes slowly, so it is looked up on a
+    // wall-clock cadence (~1.5s) and pid_ports_ kept in between. After the
+    // processes, so that it knows of those that have only just started. Not
+    // on a fast startup prime: the first paint doesn't wait on it.
+    {   // asked for every connection just now: don't wait out the cadence
+        const bool conns = want_conns_.load(std::memory_order_relaxed);
+        if (conns && !conns_wanted_) ports_at_ = {};
+        conns_wanted_ = conns;
+    }
+    const bool scanned = !fast && !light && want_ports_.load(std::memory_order_relaxed) && due(ports_at_, ms(1500));
+    if (scanned) sample_ports();
+    phase("ports");
+    // The connection table, each row with the name of its process; and the
+    // ports on the processes' own rows, as the scan has just found them.
     {
         std::unordered_map<int, const std::string*> name_of;
-        for (const auto& p : s.procs) name_of[p.pid] = &p.name;
+        for (const auto& c : connections_) name_of.emplace(c.pid, nullptr);
+        if (scanned || !name_of.empty())
+            for (auto& p : s.procs) {
+                if (scanned) {
+                    const auto has = pid_ports_.find(p.pid);
+                    if (has != pid_ports_.end()) p.ports = has->second;
+                    else p.ports.clear();
+                }
+                if (const auto it = name_of.find(p.pid); it != name_of.end()) it->second = &p.name;
+            }
         s.connections = connections_;
         s.conns_established = conns_established_;
         s.conns_listening   = conns_listening_;
         s.conns_total       = conns_total_;
         for (auto& c : s.connections)
-            if (auto it = name_of.find(c.pid); it != name_of.end()) c.pname = *it->second;
+            if (auto it = name_of.find(c.pid); it != name_of.end() && it->second) c.pname = *it->second;
     }
+    phase("connections");
 
     // User accounts + login sessions. getpwent() walks NSS (which can mean a
     // network round-trip on an LDAP/AD-joined box), and quotactl touches every
@@ -318,6 +383,7 @@ Snapshot Sampler::sample(SortKey sort, bool fast) {
     }
     s.accounts = accounts_cache_;
     s.sessions = sessions_cache_;
+    phase("accounts");
 
     // PSI pressure (/proc/pressure/*) is a moving average already; ~1s is ample.
     if (!light && due(psi_at_, ms(1000))) { psi_cache_ = Psi{}; sample_psi(psi_cache_); }
@@ -350,6 +416,7 @@ Snapshot Sampler::sample(SortKey sort, bool fast) {
                                      apu_now_ ? apu_now_->vcn_busy : std::nullopt);
 
     if (!light) s.verdict = judge(s, dt);
+    phase("verdict+rest");
 
     first_ = false;
     return s;

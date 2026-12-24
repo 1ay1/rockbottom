@@ -21,7 +21,8 @@ void Sampler::sample_disk_io(DiskIO& io, double dt) {
     // Whole-file slurp + pointer-walk. The old path built a std::istringstream
     // PER LINE every tick (locale sentry + heap buffer each time) — pure waste
     // that scaled with the refresh rate. This parses in place, zero allocation.
-    std::string ds = slurp("/proc/diskstats");
+    (void)diskstats_file_.read(diskstats_buf_);
+    const std::string& ds = diskstats_buf_;
     std::uint64_t rd_sectors = 0, wr_sectors = 0, rd_ops = 0, wr_ops = 0;
 
     const char* p = ds.c_str();
@@ -111,7 +112,7 @@ void Sampler::sample_disk_io(DiskIO& io, double dt) {
 // device separate and read the tick counters (f3/f7/f9) the aggregate throws
 // away. latency = Δticks / Δops (ms per op); busy = Δio_ticks / dt.
 void Sampler::sample_drives(std::vector<DriveIO>& drives, double dt) {
-    std::string ds = slurp("/proc/diskstats");
+    const std::string& ds = diskstats_buf_;   // as sample_disk_io has just read it
     const char* p = ds.c_str();
     const char* end = p + ds.size();
     constexpr std::uint64_t kSector = 512;

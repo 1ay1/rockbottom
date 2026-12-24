@@ -1042,6 +1042,10 @@ struct App {
         sampler->set_want_disk_usage(m.detail == ui::Detail::Users);
         // Per-process GPU table only renders in the GPU pane.
         sampler->set_want_gpu_procs(m.detail == ui::Detail::Gpu);
+        sampler->set_want_gpu_detail(m.detail == ui::Detail::Gpu);   // its fan and power limit
+        // The table of open connections is the network pane's. Who listens on
+        // which port, which the process list shows, is followed all the time.
+        sampler->set_want_connections(m.detail == ui::Detail::Net);
         return Cmd::task_isolated(
             [](maya::Sink<Msg> out, std::stop_token,
                std::shared_ptr<Sampler> s, SortKey k, std::uint64_t gen) {
@@ -1083,10 +1087,9 @@ struct App {
             }
         }
         // Kick a background sample unless paused or one's already running.
-        if (!m.paused && !m.sampling) {
-            ++m.ticks;
-            return sample_cmd(m);
-        }
+        // (Nothing on screen moves here: the footer's heartbeat steps when
+        // the sample arrives, so a tick is one drawing, not two.)
+        if (!m.paused && !m.sampling) return sample_cmd(m);
         return {};
     }
 
@@ -1112,6 +1115,7 @@ struct App {
         const Health prev = m.last_health;
         m.snap = std::move(sm.snap);
         ++m.snap_gen;   // new data → visual_hash advances → frame renders
+        ++m.ticks;      // and the heartbeat with it, in the same frame
         m.last_health = m.snap.verdict.level;
         if (static_cast<int>(m.last_health) > static_cast<int>(prev))
             m.verdict_pulse = 3;   // degrade → flare for 3 ticks

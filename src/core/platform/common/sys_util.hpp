@@ -8,13 +8,16 @@
 
 #pragma once
 
+#include <algorithm>
 #include <array>
 #include <cerrno>
 #include <cstddef>
+#include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <string>
+#include <string_view>
 #include <vector>
 
 // The platform decision is maya's (re-exported from its runtime); rb never
@@ -163,6 +166,82 @@ private:
     std::size_t budget_, open_ = 0;
 };
 #endif  // !MAYA_PLATFORM_WIN32 (FdList: sysfs attributes re-read with pread)
+
+#if !MAYA_PLATFORM_WIN32
+// One procfs or sysfs file, kept open and read whole from its start at every
+// sample. The kernel writes its text anew at offset 0, so that is a pread with
+// no path to look up and no descriptor to make, into a buffer that already
+// fits. `chunked`: the kernel hands it out a page at a time (the tables with a
+// row per device or socket), so it is read until there is no more; the others
+// come whole, and one read is all of it.
+class KeptFile {
+public:
+    explicit KeptFile(std::string path, bool chunked = false) : path_(std::move(path)), chunked_(chunked) {}
+    KeptFile(const KeptFile&) = delete;
+    KeptFile& operator=(const KeptFile&) = delete;
+    ~KeptFile() { if (fd_ >= 0) ::close(fd_); }
+
+    // False, and `out` empty, if it can't be read.
+    bool read(std::string& out) {
+        constexpr std::size_t kMost = 8u << 20;
+        if (fd_ < 0) fd_ = ::open(path_.c_str(), O_RDONLY | O_CLOEXEC);
+        if (fd_ < 0) { out.clear(); return false; }
+        std::size_t have = 0, room = std::max<std::size_t>(out.capacity(), 4096);
+        for (;;) {
+            ssize_t n = -1;
+            out.resize_and_overwrite(room, [&](char* p, std::size_t cap) {
+                do { n = ::pread(fd_, p + have, cap - have, static_cast<off_t>(have)); } while (n < 0 && errno == EINTR);
+                return have + (n > 0 ? static_cast<std::size_t>(n) : 0);
+            });
+            if (n < 0) {   // the file went away under the descriptor
+                ::close(fd_);
+                fd_ = -1;
+                out.clear();
+                return false;
+            }
+            have = out.size();
+            if (n == 0 || have >= kMost) return true;
+            if (have < room && !chunked_) return true;
+            if (have == room) room *= 2;   // full: there may be more
+        }
+    }
+
+private:
+    std::string path_;
+    int fd_ = -1;
+    bool chunked_;
+};
+#endif
+
+// The number that follows `key` where `key` begins a line of `text`
+// ("MemTotal:   16 kB", "pgfault 123"). False if there is no such line.
+inline bool line_value(std::string_view text, std::string_view key, std::uint64_t& out) {
+    for (std::size_t at = 0; (at = text.find(key, at)) != std::string_view::npos; at += key.size()) {
+        if (at != 0 && text[at - 1] != '\n') continue;
+        std::size_t i = at + key.size();
+        while (i < text.size() && (text[i] == ' ' || text[i] == '\t')) ++i;
+        if (i >= text.size() || text[i] < '0' || text[i] > '9') return false;
+        std::uint64_t v = 0;
+        for (; i < text.size() && text[i] >= '0' && text[i] <= '9'; ++i) v = v * 10 + static_cast<std::uint64_t>(text[i] - '0');
+        out = v;
+        return true;
+    }
+    return false;
+}
+
+// The unsigned numbers of a line, as many as `to` holds; how many were there.
+// What isn't a digit parts them, so "00:1a" is two.
+template <std::size_t N>
+inline int line_numbers(std::string_view line, std::array<std::uint64_t, N>& to) {
+    int n = 0;
+    for (std::size_t i = 0; i < line.size() && n < static_cast<int>(N);) {
+        if (line[i] < '0' || line[i] > '9') { ++i; continue; }
+        std::uint64_t v = 0;
+        for (; i < line.size() && line[i] >= '0' && line[i] <= '9'; ++i) v = v * 10 + static_cast<std::uint64_t>(line[i] - '0');
+        to[static_cast<std::size_t>(n++)] = v;
+    }
+    return n;
+}
 
 inline std::string first_line(const std::string& s) {
     auto nl = s.find('\n');

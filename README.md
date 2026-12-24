@@ -42,21 +42,21 @@ It verifies the SHA-256 the same way, installs `rb.exe` to
 
 Prebuilt binaries: Linux x86_64 and arm64, macOS on Apple Silicon, and Windows
 x64 (built with MSVC against the static C runtime, so no VC++ redistributable is
-needed; it also runs under emulation on Windows on ARM). The Linux
-binary is fully static (musl): no shared libraries and no glibc version floor,
-so it runs on any Linux kernel of its architecture. On an Intel Mac,
+needed; it also runs under emulation on Windows on ARM). The Linux binary needs
+nothing but glibc 2.28 or newer (Debian 10, Ubuntu 18.10, RHEL 8). Where there
+isn't one (Alpine, NixOS, older servers) the installer takes the `-musl` one
+instead: fully static, runs on any kernel, and has no window. On an Intel Mac,
 [build from source](#building). The
 [release page](https://github.com/1ay1/rockbottom/releases/latest) has the
 standalone binaries and checksums for a manual install.
 
 ### Window or terminal
 
-`rb` opens the [window](#in-a-window) where there is a screen to put it on, and
-the terminal version where there isn't: over ssh, on a console, or when the
-display server doesn't answer. `rb --tui` is always the terminal version.
-`--sort`, `--filter`, `--tree` and `--theme` work with both. The window is in the
-macOS and Windows builds; on Linux build it in with `-DRB_GUI=ON`, otherwise `rb`
-is the terminal version there.
+One binary has all of it. `rb` opens the [window](#in-a-window) where there is a
+screen to put it on, and the terminal version where there isn't: over ssh, on a
+console, or when the display server doesn't answer. `rb --tui` is always the
+terminal version, and `rb --tray` only the tray icon. `--sort`, `--filter`,
+`--tree` and `--theme` work with both the window and the terminal.
 
 The next sections describe the terminal version.
 
@@ -231,9 +231,28 @@ asked to exit, rb says so after a few seconds and offers to force it.
 Keys: `1`–`9` and `0` pages, `/` filter, `↑↓` choose, `Shift` with them to select
 several, `←→` fold or go to the parent, `Enter` open, `x` end, `X` end all of that
 name, `K` kill, `z` pause it, `r` priority and signals, `*` pin, `c m i n p o`
-sort, `R` reverse, `t` tree, `A` show all, `T` themes, `space` freeze the picture,
-`?` for the list. On the other pages the arrows scroll, and `c` and `m` size the
-apps by CPU or memory. `Ctrl`/`⌘` with `V` pastes into any search.
+sort, `R` reverse, `t` tree, `A` show all, `T` themes, `F` fonts, `<` `>` refresh
+slower or faster, `space` freeze the picture, `?` or `F1` for the list. On the other
+pages the arrows scroll, and `c` and `m` size the apps by CPU or memory. `Ctrl`/`⌘` with
+`V` pastes into any search.
+
+Nothing needs the mouse. `Tab` and `Shift`+`Tab` go round everything that can be
+pressed, with a ring to show where, and `Enter` or `Space` presses it; what it
+lands on is scrolled into sight. While a sheet, a menu or a drawer is open `Tab`
+stays inside it, and in menus and dialogs the arrows move too. The `Menu` key (or
+`Shift`+`F10`) opens the chosen process's menu under its row. Rows themselves are
+the arrows', so `Tab` passes the table by.
+
+**The tree** (`t`) shows who started what, and where the work is: each line is as
+thick and as bright as the CPU used by everything that hangs from it, so the
+busiest process is at the end of the brightest line, however deep. BRANCH adds up
+a process and all below it, its own part solid. Point at a row and the way to it
+lights up. `-` folds the quiet branches, `+` opens everything, `←` and `→` walk
+out and in. Scrolled down, the heading says whose children you are looking at.
+
+**Refresh** in the sidebar sets the time between samples, from a quarter of a
+second to five; `--refresh=MS` does for a start. Faster costs more CPU, and the
+menu says how much. It is remembered.
 
 `T` opens the themes beside the page, so you judge one on your own machine's
 numbers: type to search, arrows to try, `Enter` to keep, `Esc` to go back. There
@@ -243,6 +262,45 @@ Terminal, Brutal's outlines and hard shadows, true-black Black. The rest are the
 terminal's 615 schemes (Nord, Dracula, Catppuccin, Gruvbox and so on), charts
 included. rb remembers your choice; `--theme NAME` picks one for a single
 run and `--themes` lists them.
+
+`F` opens the fonts the same way: every family you have installed, each row in its
+own letters, worn as soon as you pick it. Numbers can have a font of their own, and
+the text size is set there too. `--font=NAME` starts with one.
+
+**About** is drawn from your machine: the hills are its cores' load coming toward
+you, and the sun burns with the total. Click the letters.
+
+### On Linux
+
+The window needs Wayland. It draws with Vulkan, or on the CPU without it.
+
+- **One window.** `rb` gives the prompt back and the window stays when you close
+  the terminal. Running `rb` again takes you to that window; whether it may come
+  to the front by itself is your compositor's decision.
+- **A tray icon** comes with the window and stays when that is closed, wherever
+  something shows tray icons: KDE, waybar and other bars, GNOME with the
+  AppIndicator extension. `rb --tray` starts it without the window.
+  - **Click it** for a panel beside it: the verdict, the levels, the last minute
+    or the last hour with who was busy in it, the network, and the top apps. `×`
+    quits an app, after asking; the other mouse button has more. Anything you
+    click opens in the window. `Esc` or a click elsewhere closes the panel.
+    GNOME can't show such panels: there a click opens the window.
+  - Middle-click it for the window. `rb --tray-panel` opens and closes the panel
+    too, for a key binding.
+  - Its menu has the same in words, plus **Open in Terminal**, **Start at Login**
+    and **Quit Rockbottom**.
+  - Three styles: CPU history, CPU and memory, or the logo. The bars turn amber or
+    red with the verdict, and in real trouble the icon asks for attention, which
+    brings it out where the bar hides icons.
+  - It remembers the last hour, in memory only, and a window you open takes it
+    over.
+- **`rb --install-app`** puts Rockbottom in your applications menu, icon included.
+- **Match the system** in the themes follows your desktop's light and dark mode,
+  and reduced motion is respected.
+- **Apps, not processes.** A browser's helpers count as the browser.
+- **A title bar of its own** where the desktop draws none, as on GNOME: drag the
+  strip at the top, double-click it to fill the screen, resize by the edges.
+- Window rules match the app id `rockbottom`.
 
 ### On a Mac
 
@@ -346,39 +404,68 @@ or administrators, so those fields are left out (`rb --doctor` lists them).
 A monitor that takes a large share of a core becomes part of the problem it's
 describing, so rb is measured, not assumed:
 
-| 1 s refresh, idle desktop | CPU (one core) | Memory |
-|---|---:|---:|
-| **rb** (reading the GPU) | **~3.9%** | **9 MB** |
-| btop | ~1.6% | 38 MB |
-| htop (no GPU) | ~0.7% | 6 MB |
+| 1 s refresh | CPU (one core) | Memory | of it its own data |
+|---|---:|---:|---:|
+| **rb** (with its `nvidia-smi`) | **~0.9%** | 9 MB | 3.0 MB |
+| top | ~1.1% | 6 MB | 2.2 MB |
+| btop | ~1.5% | 34 MB | 23 MB |
+| htop | ~6.1% | 9 MB | 4.7 MB |
 
-btop uses less CPU than rb, and htop less than both; rb uses a quarter of btop's
-memory and reads your GPU the whole time. If idle CPU is all you care about, use
-htop. Measured on a 12-core i5-12400F with an RTX 4060, 120×30 terminal, median
-of three 35-second runs. The rb row includes the `nvidia-smi` process. Against
-0.5.0 on the same machine, 0.6.0 uses ~37% less CPU and ~3 MB less memory. The
-btop and htop rows are from the 0.5.0 measurement.
+rb uses the least CPU of the four, and it is the one also reading the GPU, the
+sensors and who listens on which port. top is still smaller in memory: rb is one
+static binary, and 6 of its 9 MB are its own code, mapped from the file.
 
-Where the cost goes:
+Measured with `tests/cost.py`, which runs all four at once in 120×30 terminals
+and reads their CPU time from the kernel's clocks: a 12-core i5-12400F with an
+RTX 4060, about 540 processes, the machine busy compiling the whole time; the
+median of three 35-second runs. With 1,700 processes on it the figures were
+1.8% for rb, 3.0% for top and for btop, 9.2% for htop. Against 0.8.0 on the
+same machine rb uses less than half the CPU it did.
 
-- **Drawing is cheap and flat.** maya repaints only the cells that changed; a
-  frame takes ~1.2 ms and barely grows with the terminal (80×24 to 170×45 is
-  3.4% to 4.1%). The process table builds only the visible rows, so 400
-  processes or 40,000 cost the same.
+Where the cost doesn't go:
+
+- **A process that hasn't run isn't read.** The kernel keeps a CPU clock for
+  every process, and asking it costs a quarter of reading `/proc/<pid>/stat`. If
+  the clock stands still the process is as it was, and its row is handed out
+  again; if it moved by next to nothing (a timer going off), the row gets the
+  CPU it used and the rest is read every few seconds. On a desktop that is
+  about three processes in four. The clock counts nanoseconds where `stat` counts
+  hundredths of a second, so CPU reads `0.1%` where other monitors alternate
+  between `0.0` and `1.0`.
+- **`/proc` isn't listed to find new processes.** The kernel hands out pids in
+  order and says which was the last, so the few numbers since are asked about
+  one by one. Listing costs by how many processes there are; this by how many
+  were started.
+- **Ports without reading every file descriptor.** Which process holds a socket
+  changes when a socket is opened, when a process forks, and when one ends, and
+  each of those can be seen without looking: so only the processes that may
+  have gained one are looked through, and a few others in turn. The sockets
+  themselves are asked of the kernel directly, listening ones only, the way
+  `ss` does; `/proc/net/tcp` walks the whole connection table to print them.
+  This was more than half of what rb cost.
 - **Fast signals every tick, slow ones on their own cadence.** CPU, memory,
-  network and disk rates refresh each second; filesystems, sensors, ports and
-  the GPU are throttled and cached. `/proc` and sysfs files are opened once and
-  re-read with `pread`. `nvidia-smi` runs as one long-lived loop, and its
-  per-process query only while the GPU pane is open.
-- **Expensive work only while you're looking.** The per-user disk scan runs only
-  while the Users pane is open. A `/proc/<pid>/io` refusal is remembered rather
-  than retried. Profiling cut a sample from 632k syscalls to 112k.
+  network and disk rates refresh each second, from files kept open and read
+  with one `pread`. Filesystems, sensors and the GPU are throttled and cached;
+  a sensor that takes long to answer (a drive, a board's ACPI) is asked every
+  third time. `nvidia-smi` runs as one long-lived loop, and is asked for the
+  fan and the power limit, nine tenths of what a reading costs, only while the
+  GPU pane is open.
+- **Expensive work only while you're looking.** The table of open connections,
+  the per-process GPU table and the per-user disk scan are collected while
+  their pane is open and not otherwise. A `/proc/<pid>/io` refusal is
+  remembered rather than retried.
+- **One drawing per sample.** maya repaints only the cells that changed, and
+  the process table builds only the visible rows, so 400 processes or 40,000
+  draw the same.
 - **It opens immediately.** The first frame has real data in a few milliseconds;
   slow one-time probes (the Apple SMC sensor table, IOReport, Termux:API) run a
   tick later. On an M1 that took start-up from ~470 ms to ~7 ms.
 
-Check it yourself: `rb --bench` times the sampler without the UI, and
-`RB_PHASE=1 rb --bench` breaks the cost down per collector.
+The process and port shortcuts are Linux's; macOS and Windows collect as before.
+
+Check it yourself: `tests/cost.py` compares any monitors you name, `rb --bench`
+times the sampler without the UI, and `RB_PHASE=1 rb --bench` breaks the cost
+down per collector.
 
 ## Platform
 
@@ -473,7 +560,7 @@ background thread.
 | Model | `src/model/` | what both frontends share: filtering, ordering, the kill plan, apps, the last hour, battery use (and the logo, in `src/brand.hpp`) |
 | Terminal | `src/tui/` | `app.hpp` has `Model`, `Msg`, `update`, `view`; `widgets/` the panels, meters, graphs and detail panes |
 | Window | `src/gui/` | the same shape, drawn by mayag |
-| Tray | `src/tray/` | the Windows tray icon and the macOS menu-bar panel |
+| Tray | `src/tray/` | the Windows tray icon, the macOS menu-bar panel and the Linux tray item (its panel is `src/gui/panel.cpp`) |
 
 The program declares the effects it may use and the events it reads, and the
 compiler enforces it: rb's list of effects is empty, so it can't set the
@@ -498,6 +585,11 @@ cmake -B build -DCMAKE_BUILD_TYPE=Release
 cmake --build build -j
 ./build/rb
 ```
+
+That has the window in it and needs only glibc from the system; Wayland and
+Vulkan are loaded when it runs. It also needs a glibc as new as yours;
+`packaging/linux` builds the one that is published, which runs on older systems.
+`-DRB_GUI=OFF` builds the fully static one without the window.
 
 **Windows** builds with MSVC (a current Visual Studio 2022 or newer, with the
 C++ workload). From a *Developer PowerShell for VS*:

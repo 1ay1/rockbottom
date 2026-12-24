@@ -66,15 +66,15 @@ struct Kit : App {
     /// with one as without.
     template <class F>
     static Node paged(const Model& m, float w, float tall, F build) {
+        // it clips at its edge, so its edge lies past what the cards glow and shade
+        constexpr float over = 8;
         if (m.page_scroll.max_offset.y > 0.5f) {
             const float bar = bar_room();
-            return (v(node(scroll_view(ctx(), "page", m.page_scroll, node(build(w)),
+            return (v(node(scroll_view(ctx(), "page", m.page_scroll, v(node(build(w))) | pad(over, 0, 0, over) | width(pct(100)) | shrink(0),
                                        [](ScrollOp op) { return change([op](Model& x) { op(x.page_scroll); }); })))
-                    | margin(0, -bar, 0, 0) | width(w + bar) | height(tall) | min_size(0, 0)).build();
+                    | margin(-over, -bar, 0, -over) | width(w + bar + over) | height(tall + over) | min_size(0, 0) | shrink(0)).build();
         }
-        // it clips at its edge, so its edge lies past the cards' shadows
-        constexpr float over = 8;
-        return (v(node(build(w))) | scroll(m.page_scroll) | pad(0, over, over, 0) | margin(0, -over, -over, 0) | width(w + over) | height(tall + over) | min_size(0, 0) | id_of("page")).build();
+        return (v(node(build(w))) | scroll(m.page_scroll) | pad(over) | margin(-over, -over, -over, -over) | width(w + 2 * over) | height(tall + 2 * over) | min_size(0, 0) | shrink(0) | id_of("page")).build();
     }
     /// What a scrollbar takes from the width.
     static float bar_room() { return (12 + th().spaced(2)) / g_unit; }

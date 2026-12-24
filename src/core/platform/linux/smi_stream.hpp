@@ -45,6 +45,10 @@ public:
     void start(std::vector<std::string> argv) {
         if (thread_.joinable()) return;
         argv_ = std::move(argv);
+        {
+            std::lock_guard lk(mu_);
+            line_.clear();   // what an earlier one said was the answer to another question
+        }
         stop_.store(false);
         thread_ = std::thread([this] { run(); });
     }
@@ -59,6 +63,7 @@ public:
     }
 
     bool running() const { return thread_.joinable(); }
+    const std::vector<std::string>& argv() const { return argv_; }
 
     // Newest complete burst (one line per GPU), if it arrived within `max_age`.
     bool latest(std::string& out, clock::duration max_age) const {

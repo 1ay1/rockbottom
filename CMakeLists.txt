@@ -318,13 +318,28 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Darwin")
     target_link_options(rockbottom PRIVATE "LINKER:-sectcreate,__TEXT,__info_plist,${CMAKE_CURRENT_BINARY_DIR}/rb-Info.plist")
 endif()
 
+# Linux: the desktop's side of it. The tray icon and the .desktop file are the
+# terminal version's too, and need no library: the bus is spoken over its socket.
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    set(RB_LINUX_DESKTOP src/linux/dbus.cpp src/linux/launch.cpp)
+    target_sources(rockbottom PRIVATE ${RB_LINUX_DESKTOP} src/tray/linux_tray.cpp)
+endif()
+
 # ── the window: the same core, drawn by mayag (src/gui/) ──────────
 # The window. mayag is header-only and shares maya's runtime tree: one runtime
-# in the build. On by default where the window backend is native (macOS: Metal,
-# Windows: Direct3D 11); on Linux opt in with -DRB_GUI=ON (needs Wayland/Vulkan).
+# in the build. On by default (macOS: Metal, Windows: Direct3D 11, Linux:
+# Wayland with Vulkan). On Linux it loads the system's Wayland and Vulkan when it
+# runs, which a fully static binary can't do: -DRB_GUI=OFF gives that one, for a
+# server, and musl's compilers default to it.
 set(_rb_gui_default OFF)
-if((WIN32 OR CMAKE_SYSTEM_NAME STREQUAL "Darwin") AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/third_party/mayag/CMakeLists.txt")
+if((WIN32 OR CMAKE_SYSTEM_NAME MATCHES "Darwin|Linux") AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/third_party/mayag/CMakeLists.txt")
     set(_rb_gui_default ON)
+    if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+        execute_process(COMMAND "${CMAKE_CXX_COMPILER}" -dumpmachine OUTPUT_VARIABLE _rb_machine ERROR_QUIET)
+        if(_rb_machine MATCHES "musl")
+            set(_rb_gui_default OFF)
+        endif()
+    endif()
 endif()
 option(RB_GUI "Build the window into rb" ${_rb_gui_default})
 if(RB_GUI)
@@ -340,6 +355,7 @@ if(RB_GUI)
     # Everything but its main(), so the test of it links the same objects.
     add_library(rb_gui_parts OBJECT EXCLUDE_FROM_ALL
         src/gui/pages.cpp
+        src/gui/panel.cpp
         src/gui/subjects.cpp
         src/gui/manage.cpp
         src/gui/everything.cpp
@@ -358,7 +374,7 @@ if(RB_GUI)
     # These describe what to draw, about once a second; the drawing itself is
     # compiled into main.cpp. -O3 doubled the time to build them for nothing.
     if(NOT MSVC)
-        set_source_files_properties(src/gui/pages.cpp src/gui/subjects.cpp src/gui/manage.cpp src/gui/everything.cpp src/gui/about.cpp src/gui/look.cpp tests/gui_manage_test.cpp
+        set_source_files_properties(src/gui/pages.cpp src/gui/panel.cpp src/gui/subjects.cpp src/gui/manage.cpp src/gui/everything.cpp src/gui/about.cpp src/gui/look.cpp tests/gui_manage_test.cpp
             PROPERTIES COMPILE_OPTIONS "$<$<CONFIG:Release>:-O1>")
     endif()
     if(NOT MSVC AND CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
@@ -475,7 +491,11 @@ if(RB_STANDALONE AND CMAKE_SYSTEM_NAME STREQUAL "Windows")
 elseif(RB_STANDALONE AND (CMAKE_CXX_COMPILER_ID STREQUAL "GNU"
                       OR (CMAKE_SYSTEM_NAME STREQUAL "Linux"
                           AND CMAKE_CXX_COMPILER_ID MATCHES "Clang")))
-    if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND RB_GUI)
+        # With the window, all but glibc is linked in: it opens the graphics
+        # driver, which brings the system's glibc along.
+        target_link_options(rockbottom PRIVATE -static-libstdc++ -static-libgcc)
+    elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
         # -no-pie is load-bearing, not cosmetic. Modern GCC (Alpine edge's
         # gcc 15, recent Debian/Ubuntu) defaults to -fPIE -pie, so a bare
         # `-static` yields a *static-PIE* ELF: it still carries a PT_DYNAMIC
@@ -555,12 +575,18 @@ endif()
 # and is a no-op for -DRB_STANDALONE=OFF, where dynamic linkage is intended.
 if(RB_STANDALONE)
     if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+        set(_rb_os Linux)
+        set(_rb_promise "is fully static (standalone)")
+        if(RB_GUI)
+            set(_rb_os LinuxWindow)
+            set(_rb_promise "needs only glibc (standalone)")
+        endif()
         add_custom_command(TARGET rockbottom POST_BUILD
             COMMAND "${CMAKE_COMMAND}"
                     "-DRB_BIN=$<TARGET_FILE:rockbottom>"
-                    -DRB_OS=Linux
+                    -DRB_OS=${_rb_os}
                     -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/assert_standalone.cmake"
-            COMMENT "Verifying rb is fully static (standalone)"
+            COMMENT "Verifying rb ${_rb_promise}"
             VERBATIM)
     elseif(APPLE)
         add_custom_command(TARGET rockbottom POST_BUILD
@@ -627,6 +653,7 @@ add_executable(rb_core_tests EXCLUDE_FROM_ALL
     src/core/sampler.cpp
     src/core/verdict.cpp
     ${RB_PLATFORM_SRC}
+    ${RB_LINUX_DESKTOP}
 )
 target_link_libraries(rb_core_tests PRIVATE maya rb_warnings rb_platform)
 target_include_directories(rb_core_tests PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")

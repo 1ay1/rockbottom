@@ -23,7 +23,7 @@
 namespace rockbottom::gui {
 
 struct Curve {
-    std::vector<float> values;      // oldest first, one a second
+    std::vector<float> values;      // oldest first, one a sample
     Tone color{};
     bool fill = true;
     bool below = false;             // drawn downward from a centre line
@@ -56,6 +56,7 @@ struct Paint {
     float max = 1;
     float area = 0.3f, halo = 1;
     float unit = g_unit;
+    float period = sample_seconds();
     int   lit = -1;                 // the sample pointed at, counted back from the newest
     bool  mirrored = false;
 };
@@ -106,9 +107,10 @@ inline void paint(DrawList& dl, const Rect& f, const void* user) {
     const Frame fr = frame_of(p, c.mirrored, f.size.y, dpi);
     const float base = std::round(f.origin.y + fr.base), span = fr.span;
 
-    // guides: levels across, and a moment every ten seconds or half a minute
+    // guides: levels across, and a moment every so many seconds
     if (p.grid > 0) {
-        const int every = cap <= 60 ? 10 : 30;
+        const float whole = static_cast<float>(cap) * c.period;
+        const int every = std::max(1, static_cast<int>(std::lround((whole <= 20 ? 5.0f : whole <= 60 ? 10.0f : whole <= 240 ? 30.0f : 120.0f) / c.period)));
         const float top = base - span, tall = c.mirrored ? 2 * span : span;
         for (int k = every; k < static_cast<int>(cap); k += every)
             dl.fill_rect(Rect{std::round(x1 - static_cast<float>(k) * dx), top, hair, tall}, c.faint);
@@ -274,8 +276,10 @@ inline void paint_dial(DrawList& dl, const Rect& f, const void* user) {
     dl.circle(e, th_ * 0.24f, mix(d.tone, colors::white, 0.85f));
 }
 
-inline std::string ago(int s) {
-    if (s <= 0) return "now";
+inline std::string ago(int samples) {
+    if (samples <= 0) return "now";
+    const int ms = samples * g_refresh.load(std::memory_order_relaxed), s = (ms + 500) / 1000;
+    if (ms < 10000 && ms % 1000) return period_text(ms) + " ago";
     if (s < 60) return std::to_string(s) + " s ago";
     return std::to_string(s / 60) + " min" + (s % 60 ? " " + std::to_string(s % 60) + " s" : "") + " ago";
 }

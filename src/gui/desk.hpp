@@ -17,6 +17,8 @@ struct Desk {
     bool  (*dark)() = nullptr;                                   // the system is in dark mode
     bool  (*still)() = nullptr;                                  // it asks for no motion
     float (*inset)() = nullptr;                                  // pixels at the top left that are the title bar's
+    bool  (*bare)() = nullptr;                                   // nobody draws the window a title bar: it does itself
+    bool  (*plain)() = nullptr;                                  // the CPU draws the window: go easy on it
     void  (*browse)(const char* url) = nullptr;
     void  (*zoom)() = nullptr;                                   // the top was double-clicked
     void  (*closing)() = nullptr;                                // the window is going; another may open

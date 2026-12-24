@@ -15,9 +15,9 @@ usage() {
 Usage: install.sh [--prefix DIR] [--version VERSION]
 
 Installs rb into DIR/bin (default: ~/.local/bin).
-The Linux release binary is fully static (built against musl): it has no
-shared-library, loader, or glibc version requirement. macOS uses only
-libraries supplied by macOS itself.
+The Linux release binary needs glibc 2.28 or newer. Where it doesn't run
+(Alpine, NixOS, older systems) the fully static one is installed, which has no
+window. macOS uses only libraries supplied by macOS itself.
 EOF
 }
 
@@ -107,30 +107,41 @@ tmp=${TMPDIR:-/tmp}/rb-install-$$
 trap 'rm -rf "$tmp"' EXIT HUP INT TERM
 mkdir -p "$tmp"
 
-echo "Downloading $asset..."
-fetch "$base/$asset" "$tmp/$asset"
 fetch "$base/SHA256SUMS" "$tmp/SHA256SUMS"
-
-expected=$(awk -v name="$asset" '$2 == name { print $1; exit }' "$tmp/SHA256SUMS")
-if [ -z "$expected" ]; then
-    echo "error: checksum for $asset is missing from the release" >&2
-    exit 1
-fi
-if command -v sha256sum >/dev/null 2>&1; then
-    actual=$(sha256sum "$tmp/$asset" | awk '{print $1}')
-elif command -v shasum >/dev/null 2>&1; then
-    actual=$(shasum -a 256 "$tmp/$asset" | awk '{print $1}')
-else
-    echo "error: sha256sum or shasum is required to verify rb" >&2
-    exit 1
-fi
-if [ "$actual" != "$expected" ]; then
-    echo "error: checksum verification failed; refusing to install" >&2
-    exit 1
-fi
-
 mkdir -p "$prefix/bin"
-install -m 0755 "$tmp/$asset" "$prefix/bin/rb"
+new="$prefix/bin/.rb-new-$$"
+trap 'rm -rf "$tmp" "$new"' EXIT HUP INT TERM
+
+# Download $1, verify it, and leave it at $new, ready to run.
+obtain() {
+    echo "Downloading $1..."
+    fetch "$base/$1" "$tmp/$1"
+    expected=$(awk -v name="$1" '$2 == name { print $1; exit }' "$tmp/SHA256SUMS")
+    if [ -z "$expected" ]; then
+        echo "error: checksum for $1 is missing from the release" >&2
+        exit 1
+    fi
+    if command -v sha256sum >/dev/null 2>&1; then
+        actual=$(sha256sum "$tmp/$1" | awk '{print $1}')
+    elif command -v shasum >/dev/null 2>&1; then
+        actual=$(shasum -a 256 "$tmp/$1" | awk '{print $1}')
+    else
+        echo "error: sha256sum or shasum is required to verify rb" >&2
+        exit 1
+    fi
+    if [ "$actual" != "$expected" ]; then
+        echo "error: checksum verification failed; refusing to install" >&2
+        exit 1
+    fi
+    install -m 0755 "$tmp/$1" "$new"
+}
+
+obtain "$asset"
+if [ "$os" = Linux ] && ! "$new" --version >/dev/null 2>&1; then
+    echo "It needs glibc 2.28, which this system doesn't have: taking the static one, without the window."
+    obtain "$asset-musl"
+fi
+mv -f "$new" "$prefix/bin/rb"
 configure_path "$prefix/bin"
 echo "Installed rb to $prefix/bin/rb"
 "$prefix/bin/rb" --version
@@ -154,6 +165,10 @@ if [ "$os" = Darwin ]; then
         sleep 1
         "$prefix/bin/rb" --tray >/dev/null && echo "Restarted the rb menu bar item."
     fi
+elif pkill -U "$(id -u)" -f "^$prefix/bin/rb --tray-host" 2>/dev/null; then
+    # The same for a tray icon that's already there.
+    sleep 1
+    "$prefix/bin/rb" --tray >/dev/null && echo "Restarted the rb tray icon."
 fi
 case ":${PATH}:" in
     *":$prefix/bin:"*) echo "rb is ready: run rb" ;;

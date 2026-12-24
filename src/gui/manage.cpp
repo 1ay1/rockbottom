@@ -60,7 +60,7 @@ struct Manage : Kit {
         if (tree > 1) out.push_back({Reach::Tree, "With " + counted(tree - 1, "child", "children"), tree});
         // the same processes twice is no choice, unless it is the one made: what is lit must be what is acted on
         if (same > 1 && (same != app || m.reach == Reach::Namesakes)) out.push_back({Reach::Namesakes, "All " + std::to_string(same) + " of this name", same});
-        if (app > 1) out.push_back({Reach::App, "All of " + ui::fmt::clip(reach_name(p, Reach::App), 18) + ", " + std::to_string(app), app});
+        if (app > 1) out.push_back({Reach::App, "All of " + ui::fmt::clip(reach_name(m.snap.procs, p, Reach::App), 18) + ", " + std::to_string(app), app});
         return out;
     }
 
@@ -467,13 +467,13 @@ struct Manage : Kit {
             if (all.size() > 1) b.push_back(rule());
             for (const Way& x : all) {
                 if (x.reach == Reach::One) continue;
-                const std::string whom = x.reach == Reach::Tree ? " with " + counted(x.count - 1, "child", "children") : x.reach == Reach::App ? " all of " + ui::fmt::clip(reach_name(*p, Reach::App), 16) : " all " + std::to_string(x.count) + " of this name";
+                const std::string whom = x.reach == Reach::Tree ? " with " + counted(x.count - 1, "child", "children") : x.reach == Reach::App ? " all of " + ui::fmt::clip(reach_name(m.snap.procs, *p, Reach::App), 16) : " all " + std::to_string(x.count) + " of this name";
                 add(glyph(x.reach == Reach::Tree ? Icon::list_tree : x.reach == Reach::App ? Icon::layout : Icon::files, 13, soft), kSoft + whom, x.reach == Reach::Namesakes ? "X" : nullptr, [pid, r = x.reach](Model& y) { act(y, pid, r, SIGTERM); });
             }
             b.push_back(rule());
             add(glyph(Icon::settings, 13, soft), os::kWindows ? "Priority" : "Priority and signals", "r", [pid](Model& x) { if (x.opened != pid) step_window(x, pid); show_tab(x, Tab::Control); });
-            add(glyph(Icon::pin, 13, soft), m.pinned == pid ? "Unpin" : "Pin to the top", "*", [pid](Model& x) { pin(x, pid); });
-            if (!brief) {
+            if (!g_panel) add(glyph(Icon::pin, 13, soft), m.pinned == pid ? "Unpin" : "Pin to the top", "*", [pid](Model& x) { pin(x, pid); });
+            if (!brief && !g_panel) {   // the panel has no table, and what it copied would go with it
                 add(glyph(Icon::list_tree, 13, soft), "Show in tree", nullptr, [pid](Model& x) { show_in_tree(x, pid); });
                 b.push_back(item(n++, glyph(Icon::copy, 13, soft), "Copy a report", nullptr, Copy{report(*p), "a report"}));
             }

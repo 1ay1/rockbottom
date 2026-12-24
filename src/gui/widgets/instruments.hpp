@@ -38,8 +38,10 @@ template <class M>
                          | gap(brief ? 10 : 12) | align(Align::center) | width(pct(100)) | height(d)).build());
     if (!brief) parts.push_back(trend(*k.trend, k.alarms && k.top > 0 ? k.tone : tone, 26, capacity, k.top, true, k.alarms && k.top > 0));
     Node inside = (v(std::move(parts)) | gap(8) | width(pct(100))).build();
-    return (h(node(panel_around(std::move(inside), metric_height(brief)))) | grow(1) | width(0) | min_size(0, 0)
-            | hovered(translate(0, -2)) | transition(var::motion_ui, transition_props::transform) | pointer_cursor | label(k.name) | on_click(std::move(go))).build();
+    // Pointed at, it lights up in its own colour and stays where it is: a card
+    // that moved up went under the edge of the page, and lost its top border.
+    return (h(node(panel_around(std::move(inside), metric_height(brief), tone))) | grow(1) | width(0) | min_size(0, 0) | group()
+            | pointer_cursor | label(k.name) | on_click(std::move(go))).build();
 }
 
 inline constexpr float kFlowHead = 20;
@@ -99,7 +101,7 @@ inline constexpr float kFlowHead = 20;
 /// Cores down, time across: which core did the work, and did it move? A
 /// thread pinned to one core and a load spread over all look nothing alike.
 /// Beside each: how busy, its clock, temperature and power, where known and
-/// where `w` has room. `kSpan` is how many seconds to show.
+/// where `w` has room. `kSpan` is how many samples to show.
 [[nodiscard]] inline Node core_matrix(const CpuInfo& cpu, const std::vector<std::size_t>& which, float cell, float w, int kSpan) {
     const Theme& t = th();
     const Hues hue = hues(t);

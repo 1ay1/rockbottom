@@ -199,6 +199,8 @@ struct Config {
                 "  --tui             the terminal version, right here\n"
 #if MAYA_PLATFORM_MACOS
                 "  --install-app     add Rockbottom to your Applications\n"
+#elif !MAYA_PLATFORM_WIN32
+                "  --install-app     add Rockbottom to your applications menu\n"
 #endif
                 "\nboth:\n"
 #endif
@@ -209,15 +211,16 @@ struct Config {
                 "                    Catppuccin Mocha, Gruvbox Dark, TokyoNight, Nord,\n"
                 "                    Dracula, …). Matched loosely: --theme=cmocha works.\n"
                 "  --themes          list every theme name, one per line\n"
+                "  --refresh=MS      time between samples, 250 to 5000 (default: 1000)\n"
 #if RB_HAS_GUI
                 "\nthe window:\n"
                 "  --show=PLACE      open on overview, cpu, memory, …, about or pid:N\n"
                 "  --zoom N          text size, 0.8 to 1.8\n"
+                "  --font=NAME       an installed font to show it in, e.g. --font=Inter\n"
                 "  --png DIR         draw every page to DIR and exit\n"
                 "\nthe terminal version:\n"
 #endif
                 "  --flat            open in the flat list view (default)\n"
-                "  --refresh=MS      sample cadence 250..5000ms  (default: 1000)\n"
                 "  --no-config       ignore ~/.config/rockbottom/config this run\n"
 #if RB_HAS_GUI
                 "\nprint something and leave:\n"
@@ -237,6 +240,13 @@ struct Config {
                 "  --tray            only the menu-bar item, no window: a live icon, a panel with\n"
                 "                    CPU, memory, GPU, network, disk, battery and the\n"
                 "                    top apps; right-click for options\n"
+#else
+                "  --tray            only the tray icon: live CPU, and a menu with the\n"
+                "                    verdict, the levels and the top apps\n"
+#if RB_HAS_GUI
+                "  --tray-panel      the panel a click on that icon opens: verdict, levels,\n"
+                "                    last hour, top apps; again closes it (for a key binding)\n"
+#endif
 #endif
                 "  -h, --help        show this help and exit\n"
                 "  -v, --version     show version and exit\n\n"

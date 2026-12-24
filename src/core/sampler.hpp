@@ -29,6 +29,7 @@
 #include <string>
 #include <thread>
 #include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 namespace rockbottom {
@@ -114,6 +115,10 @@ public:
     // there, and on NVIDIA it costs two extra nvidia-smi runs (pmon alone is
     // ~28ms of cpu), so skip it while nobody is looking.
     void set_want_gpu_procs(bool on) { want_gpu_procs_.store(on, std::memory_order_relaxed); }
+    // Whether the GPU's fan and power limit are shown. On NVIDIA those two are
+    // nine tenths of what a reading costs (measured: 0.25 ms without them, 2.3
+    // with), so they are asked for only where they are on screen.
+    void set_want_gpu_detail(bool on) { want_gpu_detail_.store(on, std::memory_order_relaxed); }
 
     // Whether anyone reads listening ports / the connection table, and the
     // user accounts / login sessions. The TUI does (the PORT column, the net
@@ -121,6 +126,12 @@ public:
     // saves it the socket-table walk every tick and the account lookups
     // every 5 s. Off leaves those parts of the Snapshot empty.
     void set_want_ports(bool on) { want_ports_.store(on, std::memory_order_relaxed); }
+    // Whether anyone is looking at the table of connections. Which process is
+    // LISTENING on which port is cheap to keep up with, for listeners come and
+    // go slowly; every open connection is not (a browser makes and drops them
+    // all the time, and each new one means looking through file descriptors to
+    // find whose it is). So that is done only while it is shown.
+    void set_want_connections(bool on) { want_conns_.store(on, std::memory_order_relaxed); }
     void set_want_accounts(bool on) { want_accounts_.store(on, std::memory_order_relaxed); }
 
     // For something that shows only a few levels most of the time (a menu-bar
@@ -166,6 +177,24 @@ private:
         bool fd_denied = false;
         std::array<float, 48> cpu_hist{};   // rolling cpu% (0..1) so the detail pane can graph it
         int cpu_hist_len = 0;
+        int ppid = 0;
+#if MAYA_OS_LINUX
+        // The process's CPU clock, in ns, at the last tick: what tells whether
+        // it has run at all since, without reading anything of it.
+        std::uint64_t cpu_ns = 0;
+        std::uint64_t unread_ns = 0;                           // of that, since its stat was last read
+        std::uint64_t io_ns = 0;                               // the clock when its I/O was last asked
+        std::chrono::steady_clock::time_point io_at{};         // and when that was
+        bool has_ns = false, no_clock = false;
+        bool row_ok = false, cmd_ok = false, user_ok = false;
+        bool reread = false;                                   // read it at the next tick, whatever it did
+        std::uint8_t io_same = 0;                              // times in a row its I/O counters stood still
+        std::uint64_t seen = 0;                               // the tick it was last listed in
+        std::chrono::steady_clock::time_point read_at{};      // when its stat was last read
+        // As it was last reported. Kept, for a process that hasn't run is as
+        // it was: its row is handed out again, less what it did in the tick.
+        ProcInfo row;
+#endif
     };
 
     // Collectors (each lives in its own .cpp under platform/<os>/).
@@ -195,6 +224,8 @@ private:
     void    sample_net(std::vector<NetIface>&, double dt);
     void    sample_gpu(std::vector<GpuInfo>&, bool with_procs);
     void    sample_sensors(std::vector<Sensor>&);
+    void    list_sensors();                        // which there are (Linux)
+    void    add_core_temps(std::vector<Sensor>&);  // the per-core ones from other tables, and the order (Linux)
     // amdgpu gpu_metrics of the APU, read once per tick into apu_now_ for every
     // consumer. Linux only; other platforms leave apu_now_ empty.
     void    sample_apu();
@@ -216,6 +247,10 @@ private:
     void    start_home_scan(const std::vector<UserAccount>&);
 
 public:
+    // A signal was sent or a priority set from here: the next walk reads every
+    // process anew instead of trusting that what hasn't run hasn't changed.
+    static void note_touched() { touched_.store(true, std::memory_order_relaxed); }
+
     // The diagnosis engine. `dt` = seconds since the previous sample, so trend
     // findings (slope-based leak/rise detection) can report true per-minute
     // rates at ANY refresh cadence instead of assuming one sample per second.
@@ -229,6 +264,7 @@ public:
     Verdict judge(const Snapshot&, double dt) const;
 
 private:
+    static inline std::atomic<bool> touched_{false};
 
     // ── CPU topology, probed ONCE at read_static() ──
     // Heterogeneous-core class + physical-core id per logical CPU. Both are
@@ -309,6 +345,27 @@ private:
     std::array<float, 120>                mem_hist_{};
     int                                   mem_hist_len_ = 0;
     std::unordered_map<int, std::vector<std::uint16_t>> pid_ports_;  // per tick
+    // What the port scan knows from one time to the next (Linux): the sockets
+    // each process holds, of those that matter; those nobody we may look into
+    // holds; and who was there, so that only the new are looked through.
+    std::unordered_map<int, std::vector<std::uint64_t>> pid_socks_;
+    std::unordered_set<std::uint64_t>                   socks_unowned_;
+    std::unordered_map<int, std::uint64_t>              ports_seen_;      // pid -> starttime
+    std::chrono::steady_clock::time_point               ports_full_at_{}; // every process was looked through, the first time
+    int                                                 ports_turn_ = 0;  // the last pid looked through in turn
+    // The process walk's own (Linux): the pids in /proc's order, the count of
+    // tasks ever started when they were listed, and the tick.
+    std::vector<int>                                    pid_order_;
+    std::uint64_t                                       forks_ = 0, procs_forks_ = 0, procs_tick_ = 0;
+    // The last pid the kernel gave out, now and when the processes were last
+    // listed; whether a number can be asked about instead of listing; and when
+    // /proc itself was last listed.
+    int                                                 last_pid_ = 0, procs_last_pid_ = 0;
+    bool                                                can_probe_ = true;
+    std::chrono::steady_clock::time_point               procs_listed_at_{};
+    // When the kernel was last seen taking memory back (reclaim, swapping out).
+    std::chrono::steady_clock::time_point               mem_taken_at_{};
+    std::uint64_t                                       prev_pgsteal_ = 0;
     // Active sockets (filled by sample_ports), CAPPED at kMaxConnections.
     //
     // This list is deep-copied into every Snapshot, once per tick, forever.
@@ -356,6 +413,31 @@ private:
     std::unordered_map<unsigned, std::string> uid_cache_;  // uid -> user name (getpwuid is slow)
 #if !MAYA_PLATFORM_WIN32
     procfs::PidFds                        pid_fds_;   // /proc/N/{stat,io} kept open across ticks
+    // The files read at every tick, kept open (Linux).
+    sys::KeptFile                         stat_file_{"/proc/stat"}, loadavg_file_{"/proc/loadavg"},
+                                          meminfo_file_{"/proc/meminfo"}, vmstat_file_{"/proc/vmstat", true},
+                                          netdev_file_{"/proc/net/dev", true}, diskstats_file_{"/proc/diskstats", true};
+    std::string                           file_buf_, diskstats_buf_;   // their text; reused
+    sys::FdList                           cpu_temp_fd_;                // the CPU's thermal zone, once found
+    bool                                  cpu_temp_probed_ = false;
+    std::unordered_map<std::string, int>  net_up_;                     // operstate by interface: 1 up, 0 down, -1 not told
+    bool                                  numa_on_ = false;
+    // The temperature sensors: which there are is looked up now and then, and
+    // in between each is one read of a file kept open.
+    struct SensorSlot {
+        std::string label, zone;
+        float high_c = 0, crit_c = 0;
+        // Some take long to answer (a drive is asked over its bus, a board
+        // through ACPI): those are asked less often, and this is what they said.
+        float last_c = 0;
+        int   slow = 0;                                    // readings in a row that took long
+        std::chrono::steady_clock::time_point read_at{};
+    };
+    std::vector<SensorSlot>               sensor_slots_;
+    sys::FdList                           sensor_fds_{256};
+    std::chrono::steady_clock::time_point sensors_listed_at_{};
+    long long                             sensors_changed_ = 0;   // /sys/class/hwmon's time of change when they were
+    std::uint64_t                         slow_tick_ = 0;              // counts samples, for what is read every few
 #else
     // Everything the Windows backend keeps across ticks that has no POSIX
     // counterpart above (open disk handles, the PDH query for GPU engines,
@@ -378,7 +460,10 @@ private:
     std::atomic<bool>                     want_hist_{false}; // ship every proc's cpu ring
     std::atomic<bool>                     want_disk_{false}; // users pane open → scan homes
     std::atomic<bool>                     want_gpu_procs_{false}; // gpu pane open → per-proc gpu table
+    std::atomic<bool>                     want_gpu_detail_{false}; // fan and power limit shown
     std::atomic<bool>                     want_ports_{true};      // ports + connections read by someone
+    std::atomic<bool>                     want_conns_{true};      // every connection, not the listeners alone
+    bool                                  conns_wanted_ = false;  // last value seen, sampler thread only
     std::atomic<bool>                     gauges_only_{false}, gauges_gpu_{false};
     std::atomic<int>                      sensor_ms_{2000};
     std::chrono::steady_clock::time_point disk_io_time_{};        // when disk I/O was last read

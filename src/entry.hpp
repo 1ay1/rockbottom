@@ -22,13 +22,13 @@ enum class Face { Window, Terminal };
     for (std::size_t i = 0; i < args.size(); ++i) {
         const std::string_view a = args[i];
         if (a == "--tui") return Face::Terminal;
-        if (a == "--window" || a == "--png" || a == "--size" || a == "--samples" || a == "--zoom" || a == "--theme" || a == "--all-themes" || a == "--demo" || a.starts_with("--show=")) {
+        if (a == "--window" || a == "--png" || a == "--size" || a == "--samples" || a == "--zoom" || a == "--theme" || a == "--all-themes" || a == "--demo" || a == "--tray-panel" || a.starts_with("--show=") || a.starts_with("--font=") || a.starts_with("--recent=")) {
             insists = insists || a == "--window" || a == "--png";
             const int takes = a == "--size" ? 2 : a == "--png" || a == "--samples" || a == "--zoom" || a == "--theme" ? 1 : 0;
             i += static_cast<std::size_t>(takes);
             continue;
         }
-        if (a == "--tree" || a == "--themes" || a.starts_with("--sort=") || a.starts_with("--filter=") || a.starts_with("--theme=")) continue;   // both know these
+        if (a == "--tree" || a == "--themes" || a.starts_with("--sort=") || a.starts_with("--filter=") || a.starts_with("--theme=") || a.starts_with("--refresh=")) continue;   // both know these
         return Face::Terminal;
     }
     return insists || can_show ? Face::Window : Face::Terminal;
@@ -42,7 +42,7 @@ enum class Face { Window, Terminal };
         const std::string_view a = args[i];
         if (a == "--zoom" || a == "--theme" || a == "--samples") ++i;
         else if (a == "--size") i += 2;
-        else if (a != "--all-themes" && a != "--demo" && !a.starts_with("--show=")) out.push_back(a);
+        else if (a != "--all-themes" && a != "--demo" && a != "--tray-panel" && !a.starts_with("--show=") && !a.starts_with("--font=") && !a.starts_with("--recent=")) out.push_back(a);
     }
     return out;
 }

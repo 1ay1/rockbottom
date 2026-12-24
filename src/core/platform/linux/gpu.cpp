@@ -219,13 +219,18 @@ bool nvidia_smi_exists() {
 }
 
 // ── NVIDIA ────────────────────────────────────────────────────────────────
-constexpr const char* kSmiQuery =
-    "--query-gpu="
-    "name,utilization.gpu,memory.used,memory.total,temperature.gpu,"
-    "power.draw,power.limit,clocks.sm,clocks.mem,fan.speed,"
-    "utilization.encoder,utilization.decoder,pstate,driver_version";
+// What is asked of nvidia-smi. Not every figure costs the same: the fan's
+// speed and the power limit are each a round trip to the card's controller,
+// together nine tenths of a reading (measured on an RTX 4060: 0.25 ms without
+// them, 2.3 ms with). So they come last, and are left out until someone looks
+// at them (Sampler::set_want_gpu_detail).
+#define RB_SMI_FIELDS "name,utilization.gpu,memory.used,memory.total,temperature.gpu," \
+                      "power.draw,clocks.sm,clocks.mem,utilization.encoder,utilization.decoder,pstate,driver_version"
+constexpr const char* kSmiLean = "--query-gpu=" RB_SMI_FIELDS;
+constexpr const char* kSmiQuery = "--query-gpu=" RB_SMI_FIELDS ",power.limit,fan.speed";
+#undef RB_SMI_FIELDS
 
-void collect_nvidia(std::vector<GpuInfo>& out, bool with_procs, SmiStream& stream) {
+void collect_nvidia(std::vector<GpuInfo>& out, bool with_procs, bool detail, SmiStream& stream) {
     // Launch the two independent per-process queries FIRST (when needed) so
     // their subprocess latency overlaps the query-gpu fork + all parsing.
     // pmon is the slowest (~80ms), so kicking it off up front hides most of it
@@ -242,10 +247,13 @@ void collect_nvidia(std::vector<GpuInfo>& out, bool with_procs, SmiStream& strea
     // Gauges come from one nvidia-smi left running in loop mode (~1ms of cpu
     // per sample instead of ~12ms per spawn). If it has nothing fresh yet
     // (first tick, or it's restarting), fall back to a one-shot run.
-    if (!stream.running()) {
-        const std::string exe = resolve_exe("nvidia-smi");
-        if (!exe.empty())
-            stream.start({exe, kSmiQuery, "--format=csv,noheader,nounits", "-lms", "1000"});
+    // It asks for what is shown now: started anew when that changes.
+    if (static const std::string exe = resolve_exe("nvidia-smi"); !exe.empty()) {
+        std::vector<std::string> argv{exe, detail ? kSmiQuery : kSmiLean, "--format=csv,noheader,nounits", "-lms", "1000"};
+        if (!stream.running() || stream.argv() != argv) {
+            stream.stop();
+            stream.start(std::move(argv));
+        }
     }
     std::string res;
     if (!stream.latest(res, std::chrono::milliseconds(2500))) {
@@ -263,7 +271,7 @@ void collect_nvidia(std::vector<GpuInfo>& out, bool with_procs, SmiStream& strea
         line_start = nl + 1;
         if (trim(line).empty()) continue;
         auto f = csv(line);
-        if (f.size() < 14) continue;
+        if (f.size() < 12) continue;
 
         GpuInfo g;
         g.vendor = "NVIDIA";
@@ -279,14 +287,16 @@ void collect_nvidia(std::vector<GpuInfo>& out, bool with_procs, SmiStream& strea
         g.mem_usage = Ratio::of(g.mem_used, g.mem_total);
         g.temp_c = static_cast<float>(num(f[4]));
         g.power_w = num(f[5]);
-        g.power_limit_w = num(f[6]);
-        g.core_clock = Hertz{static_cast<std::uint64_t>(num(f[7])) * 1000000ull};
-        g.mem_clock = Hertz{static_cast<std::uint64_t>(num(f[8])) * 1000000ull};
-        g.fan_pct = f[9].empty() || f[9] == "[N/A]" ? -1 : static_cast<int>(num(f[9]));
-        g.enc_usage = Ratio{num(f[10]) / 100.0};
-        g.dec_usage = Ratio{num(f[11]) / 100.0};
-        g.pstate = sanitize_display(f[12]);
-        g.driver = sanitize_display(f[13]);
+        g.core_clock = Hertz{static_cast<std::uint64_t>(num(f[6])) * 1000000ull};
+        g.mem_clock = Hertz{static_cast<std::uint64_t>(num(f[7])) * 1000000ull};
+        g.enc_usage = Ratio{num(f[8]) / 100.0};
+        g.dec_usage = Ratio{num(f[9]) / 100.0};
+        g.pstate = sanitize_display(f[10]);
+        g.driver = sanitize_display(f[11]);
+        if (f.size() >= 14) {   // asked for, and so there
+            g.power_limit_w = num(f[12]);
+            g.fan_pct = f[13].empty() || f[13] == "[N/A]" ? -1 : static_cast<int>(num(f[13]));
+        }
         out.push_back(std::move(g));
     }
     if (out.empty()) return;
@@ -699,7 +709,7 @@ void Sampler::sample_gpu(std::vector<GpuInfo>& gpus, bool with_procs) {
     if (!have_gpu) return;
 
     if (have_nvidia)
-        collect_nvidia(gpus, with_procs, smi_stream());
+        collect_nvidia(gpus, with_procs, want_gpu_detail_.load(std::memory_order_relaxed), smi_stream());
     collect_amd(gpus);
     collect_intel(gpus);
     if (have_mobile) collect_mobile(gpus, ram_total_.value);

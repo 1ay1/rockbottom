@@ -12,6 +12,8 @@
 #include <fstream>
 #include <sstream>
 #include <string>
+#include <string_view>
+#include <time.h>
 #include <sys/utsname.h>
 #include <sys/sysinfo.h>
 #include <unistd.h>
@@ -28,6 +30,15 @@ void Sampler::read_static() {
 
     utsname u{};
     if (::uname(&u) == 0) kernel_ = std::string(u.sysname) + " " + u.release;
+
+    for (const char* at : {"/etc/os-release", "/usr/lib/os-release"}) {
+        std::ifstream os(at);
+        for (std::string l; system_.empty() && std::getline(os, l);) {
+            if (!l.starts_with("PRETTY_NAME=")) continue;
+            system_ = trim(l.substr(12));
+            if (system_.size() >= 2 && (system_[0] == '"' || system_[0] == '\'')) system_ = system_.substr(1, system_.size() - 2);
+        }
+    }
 
     std::ifstream ci("/proc/cpuinfo");
     std::string line;
@@ -143,11 +154,11 @@ void Sampler::probe_topology() {
 // SELinux sandbox blocks /proc/uptime, so fall back to sysinfo(2), which the
 // kernel answers directly without a procfs node (uptime field is in seconds).
 std::uint64_t Sampler::uptime_sec() const {
-    std::string up = first_line(slurp("/proc/uptime"));
-    if (!up.empty()) {
-        double v = std::strtod(up.c_str(), nullptr);
-        if (v > 0) return static_cast<std::uint64_t>(v);
-    }
+    // The clock /proc/uptime is printed from, without the file: asked every
+    // tick, and answered without entering the kernel.
+    timespec ts{};
+    if (::clock_gettime(CLOCK_BOOTTIME, &ts) == 0 && ts.tv_sec > 0)
+        return static_cast<std::uint64_t>(ts.tv_sec);
     struct ::sysinfo si{};
     if (::sysinfo(&si) == 0 && si.uptime > 0)
         return static_cast<std::uint64_t>(si.uptime);
@@ -163,29 +174,34 @@ void Sampler::sample_cpu(CpuInfo& cpu, bool /*fast*/) {
     cpu.model = cpu_model_;
     cpu.logical = ncpu_;
 
-    std::ifstream st("/proc/stat");
+    ++slow_tick_;
     // Android/Termux: /proc/stat is hidden by the SELinux sandbox. Flag it so
     // sample_procs can synthesize aggregate CPU from per-process deltas.
-    cpu_stat_ok_ = st.good();
-    std::string line;
+    std::string& text = file_buf_;
+    cpu_stat_ok_ = stat_file_.read(text) && !text.empty();
     std::vector<CpuTimes> cores;
+    cores.reserve(static_cast<std::size_t>(ncpu_));
     CpuTimes agg{};
     std::uint64_t agg_iowait = 0;
-    while (std::getline(st, line)) {
-        if (line.rfind("cpu", 0) != 0) break;
-        std::istringstream ss(line);
-        std::string tag;
-        ss >> tag;
+    std::size_t at = 0;
+    while (at < text.size() && text.compare(at, 3, "cpu") == 0) {
+        const std::size_t end = std::min(text.find('\n', at), text.size());
+        const std::string_view line(text.data() + at, end - at);
+        at = end + 1;
+        const std::size_t tag = std::min(line.find(' '), line.size());   // "cpu", or "cpu7"
         std::array<std::uint64_t, 10> v{};
-        int n = 0;
-        while (n < 10 && (ss >> v[static_cast<std::size_t>(n)])) ++n;
+        const int n = sys::line_numbers(line.substr(tag), v);
         std::uint64_t idle = v[3] + v[4];  // idle + iowait
         std::uint64_t total = 0;
         for (int i = 0; i < n; ++i) total += v[static_cast<std::size_t>(i)];
         CpuTimes t{idle, total};
-        if (tag == "cpu") { agg = t; agg_iowait = v[4]; }
+        if (tag == 3) { agg = t; agg_iowait = v[4]; }
         else cores.push_back(t);
     }
+    // Every task ever started, further down the same file: while it stands
+    // still, sample_procs has no need to list /proc again.
+    forks_ = 0;
+    if (at < text.size()) (void)sys::line_value(std::string_view(text).substr(at), "processes ", forks_);
 
     // Busy fraction = 1 - Δidle/Δtotal across the interval. Both deltas are
     // clamped at zero: the kernel documents that per-cpu iowait (folded into
@@ -268,8 +284,22 @@ void Sampler::sample_cpu(CpuInfo& cpu, bool /*fast*/) {
     cpu.total_history = total_hist_;
     cpu.total_hist_len = total_hist_len_;
 
-    std::ifstream la("/proc/loadavg");
-    loadavg_ok_ = static_cast<bool>(la >> cpu.loadavg[0] >> cpu.loadavg[1] >> cpu.loadavg[2]);
+    loadavg_ok_ = false;
+    if (loadavg_file_.read(text)) {
+        const char* c = text.c_str();
+        int got = 0;
+        for (char* end = nullptr; got < 3; ++got, c = end) {
+            const double v = std::strtod(c, &end);
+            if (end == c) break;
+            cpu.loadavg[static_cast<std::size_t>(got)] = v;
+        }
+        loadavg_ok_ = got == 3;
+        // "… 2/1234 56789": running/all tasks, and the last pid given out.
+        last_pid_ = 0;
+        if (const std::size_t slash = text.find('/'); loadavg_ok_ && slash != std::string::npos)
+            if (const std::size_t gap = text.find(' ', slash); gap != std::string::npos)
+                last_pid_ = static_cast<int>(std::strtol(text.c_str() + gap, nullptr, 10));
+    }
     // /proc/loadavg is blocked on Android; sample_procs backfills a synthetic
     // load from the running-process count + total CPU once it has walked /proc.
 
@@ -278,15 +308,28 @@ void Sampler::sample_cpu(CpuInfo& cpu, bool /*fast*/) {
     // the zones after it, so skip gaps instead of stopping at the first one.
     // acpitz is excluded: it is a firmware/EC estimate, not the die, and it
     // would mask the hwmon package sensor resolve_core_temps prefers.
-    for (int z = 0; z < 16; ++z) {
-        std::string base = "/sys/class/thermal/thermal_zone" + std::to_string(z);
-        std::string type = trim(first_line(slurp((base + "/type").c_str())));
-        if (type.empty()) continue;
-        if (type.find("pkg") != std::string::npos || type.find("cpu") != std::string::npos ||
-            type.find("coretemp") != std::string::npos) {
-            std::string t = first_line(slurp((base + "/temp").c_str()));
-            if (!t.empty()) { cpu.temp_c = std::strtof(t.c_str(), nullptr) / 1000.0f; break; }
+    //
+    // Which zone that is doesn't change, so it is looked for once (and again
+    // now and then while there is none), and after that it is one read.
+    if (!cpu_temp_probed_ || (cpu_temp_fd_.size() == 0 && slow_tick_ % 64 == 0)) {
+        cpu_temp_probed_ = true;
+        cpu_temp_fd_.reset();
+        for (int z = 0; z < 16; ++z) {
+            std::string base = "/sys/class/thermal/thermal_zone" + std::to_string(z);
+            std::string type = trim(first_line(slurp((base + "/type").c_str())));
+            if (type.empty()) continue;
+            if (type.find("pkg") != std::string::npos || type.find("cpu") != std::string::npos ||
+                type.find("coretemp") != std::string::npos) {
+                if (first_line(slurp((base + "/temp").c_str())).empty()) continue;
+                cpu_temp_fd_.open(base + "/temp");
+                break;
+            }
         }
+    }
+    if (cpu_temp_fd_.size() != 0) {
+        char tbuf[32];
+        if (cpu_temp_fd_.read(0, tbuf) > 0) cpu.temp_c = std::strtof(tbuf, nullptr) / 1000.0f;
+        else cpu_temp_probed_ = false;   // it went away: look again
     }
 }
 

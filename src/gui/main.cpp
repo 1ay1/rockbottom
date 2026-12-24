@@ -9,14 +9,18 @@
 //      [--size W H] [--samples N]
 //      [--all-themes]               the overview in each designed theme instead
 //      [--demo]                     with made-up history, so the timeline isn't empty
+//      [--tray-panel]               the tray icon's panel instead (Linux)
+//   rb --tray-panel                 that panel, beside the pointer; again: away (Linux)
 
 #include "app.hpp"
 #include "../core/config.hpp"
 #include "../entry.hpp"
 #include "../tray/tray.hpp"
+#include "panel.hpp"
 
 #include <maya/platform/detect.hpp>
 
+#include <array>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -25,6 +29,8 @@
 
 #if MAYA_PLATFORM_MACOS
 #include "../mac/launch.hpp"
+#elif !MAYA_PLATFORM_WIN32
+#include "../linux/launch.hpp"
 #endif
 
 #if MAYA_PLATFORM_WIN32
@@ -47,7 +53,15 @@ void leave_own_console() {
 }
 
 std::shared_ptr<typo::FontStack> fonts() {
-    return typo::system::default_stack(typo::FontConfig{.mode = typo::RenderMode::hybrid, .atlas_size = 1024});
+    auto stack = typo::system::default_stack(typo::FontConfig{.mode = typo::RenderMode::hybrid, .atlas_size = 1024});
+    // the user's own, before the first frame is measured
+    const auto wear = [&](FontFamily role, const std::string& name) {
+        const std::array<std::string_view, 1> one{name};
+        if (!name.empty()) (void)typo::system::attach_family(*stack, role, one);
+    };
+    wear(FontFamily::ui, g_first_font);
+    wear(FontFamily::mono, g_first_figures.empty() ? g_first_font : g_first_figures);
+    return stack;
 }
 
 /// An hour that never happened, for screenshots: a quiet machine, two builds
@@ -105,6 +119,19 @@ int render_pages(const std::string& dir, Vec2 size, int samples, int look, float
         return ok;
     };
     bool ok = true;
+    if (g_panel) {
+        ok &= shot("panel");
+        ok &= shot("panel-pointed", {size.x * 0.4f, size.y - 90});
+        if (m.apps.empty()) return ok ? 0 : 1;
+        const int pid = std::max_element(m.apps.begin(), m.apps.end(), [](const auto& a, const auto& b) { return a.cpu < b.cpu; })->pid;
+        m.pressed_at = {size.x * 0.3f, size.y * 0.55f};
+        App::open_menu(m, pid);
+        ok &= shot("panel-menu");
+        m.menu = 0;
+        App::act(m, pid, Reach::App, SIGTERM);
+        ok &= shot("panel-ask");
+        return ok ? 0 : 1;
+    }
     if (all_themes) {
         for (std::size_t i = 0; i < all_looks().size(); ++i) {
             if (!all_looks()[i].designed) break;   // the rest are palettes: --theme NAME draws any of them
@@ -118,9 +145,36 @@ int render_pages(const std::string& dir, Vec2 size, int samples, int look, float
         m.page = static_cast<Page>(i);
         ok &= shot(kNames[i]);
     }
+    m.page = Page::Processes;
+    App::set_tree(m, true);
+    ok &= shot("tree");
+    ok &= shot("tree-pointed", {size.x * 0.45f, size.y * 0.5f});
+    m.scroll.offset.y = to_px(kRow) * 12;
+    ok &= shot("tree-scrolled");
+    m.scroll.offset = {};
+    App::prune(m, App::Prune::Quiet);
+    ok &= shot("tree-folded");
+    App::prune(m, App::Prune::None);
+    m.tree = false;
     m.page = Page::Memory;
     ok &= shot("pointed", {size.x * 0.8f, 300});
     m.page = Page::Overview;
+    ok &= shot("card-pointed", {size.x * 0.3f, 120});
+    m.menu_at = {190, size.y * 0.5f};
+    m.rates = true;
+    ok &= shot("refresh");
+    m.rates = false;
+    // the faces of the rows on screen, which a window reads by and by
+    App::open_fonts(m);
+    for (std::size_t i = 0; const auto* f : App::shown_fonts(m)) {
+        const std::size_t slot = i++;
+        if (slot >= custom_family_count) break;
+        if (!f) continue;
+        const std::array<std::string_view, 1> one{f->name};
+        if (typo::system::attach_family(*stack, custom_family(slot), one)) m.font_in[slot] = f->name;
+    }
+    ok &= shot("fonts");
+    App::leave_fonts(m);
     App::open_gallery(m);
     ok &= shot("gallery");
     m.picking = false;
@@ -129,10 +183,14 @@ int render_pages(const std::string& dir, Vec2 size, int samples, int look, float
     m.help = false;
     // about, as the letters fall and once they lie
     App::open_about(m);
-    m.about_t = 0.62f;
+    m.about_t = m.about_drift = 0.62f;
     ok &= shot("about-falling");
-    m.about_t = 2.9f;
+    m.about_t = m.about_drift = 2.9f;
     ok &= shot("about");
+    m.blasts.push_back({{0.42f, 0.42f}, 0.34f});
+    m.about_tilt = {0.7f, -0.4f};
+    ok &= shot("about-blast");
+    m.blasts.clear();
     m.about = false;
     // under a Mac's title bar, whose buttons stand over the sidebar
     g_desk.inset = [] { return 28.0f; };
@@ -194,6 +252,8 @@ int rockbottom::gui_main(int argc, char** argv) {
     Vec2 size{1280, 860};
     int samples = 20, look = saved_look();
     float zoom = 0;   // 0: the one saved
+    int refresh = 0;  // likewise
+    std::string font;
     bool all_themes = false, demo = false, follow = saved_follow();
     FirstView& view = g_first_view;
     const auto wear = [&](const char* name) {
@@ -212,8 +272,18 @@ int rockbottom::gui_main(int argc, char** argv) {
         else if (a == "--all-themes") all_themes = true;
         else if (a == "--demo") demo = true;
         else if (a == "--window") {}
+        else if (a == "--tray-panel") g_panel = true;
+        else if (a.starts_with("--recent=")) {
+            for (std::string_view rest = a.substr(9); !rest.empty() && g_first_recent.size() < 30; rest.remove_prefix(std::min(rest.size(), rest.find(',') == rest.npos ? rest.size() : rest.find(',') + 1)))
+                g_first_recent.push_back(std::clamp(static_cast<float>(std::atoi(std::string(rest.substr(0, rest.find(','))).c_str())) / 100.0f, 0.0f, 1.0f));
+        }
         else if (a == "--tree") view.tree = view.chosen = true;
         else if (a.starts_with("--show=")) g_first_place = a.substr(7);
+        else if (a.starts_with("--font=")) font = a.substr(7);
+        else if (a.starts_with("--refresh=")) {
+            refresh = std::atoi(argv[i] + 10);
+            if (refresh < kFastest || refresh > kSlowest) { std::fprintf(stderr, "rb: --refresh is in milliseconds, %d to %d\n", kFastest, kSlowest); return 2; }
+        }
         else if (a.starts_with("--filter=")) { view.filter = a.substr(9); view.chosen = true; }
         else if (a.starts_with("--sort=")) {
             const auto key = Config::parse_sort(std::string(a.substr(7)));
@@ -229,23 +299,59 @@ int rockbottom::gui_main(int argc, char** argv) {
         else if (a.starts_with("--theme=")) { if (!wear(argv[i] + 8)) return 2; }
         else { std::fprintf(stderr, "rb: %s needs something after it; rb --help\n", argv[i]); return 2; }
     }
-    if (!dir.empty()) return render_pages(dir, size, samples, look, zoom > 0 ? zoom : 1.0f, all_themes, demo);
+    const Kept kept = dir.empty() ? saved_rest() : Kept{};
+    if (zoom <= 0) zoom = kept.zoom;
+    g_refresh.store(refresh ? refresh : kept.refresh, std::memory_order_relaxed);
+    g_first_font = font.empty() ? kept.font : font;
+    g_first_figures = kept.figures;
+    if (g_panel) size = panel_size(look, zoom);
+    if (!dir.empty()) return render_pages(dir, size, samples, look, zoom, all_themes, demo);
     leave_own_console();
 #if MAYA_PLATFORM_MACOS
     mac::set_up_desk();
 #elif MAYA_PLATFORM_WIN32
     tray::ensure_running();
+#else
+    freedesktop::set_up_desk();
+    if (g_panel && !platform::has_popovers()) {   // GNOME: no panel, so the window itself
+        const char* token = std::getenv("XDG_ACTIVATION_TOKEN");
+        return freedesktop::open_window("", {}, token ? token : "") == 0 ? 0 : 1;
+    }
+    if (g_panel) g_desk.opened = nullptr, g_desk.closing = nullptr;   // those are the window's
+    else g_desk.bare = [] { return mayag::platform::bare_window().load(std::memory_order_relaxed); };
+    g_desk.plain = [] { return mayag::platform::on_cpu().load(std::memory_order_relaxed); };
 #endif
     g_first_look = look;
     g_first_follow = follow;
-    g_first_zoom = zoom > 0 ? zoom : saved_zoom();
+    g_first_zoom = zoom;
     AppConfig cfg;
     cfg.title = "Rockbottom";
+#if !MAYA_PLATFORM_MACOS && !MAYA_PLATFORM_WIN32
+    cfg.app_id = freedesktop::kAppId;
+#endif
     cfg.size = size;
     cfg.min_size = {480, 400};
     cfg.theme = all_looks()[static_cast<std::size_t>(look)].theme;
     cfg.font_loader = &fonts;
     cfg.log_renderer = false;
+    cfg.keyboard_navigation = true;    // Tab to every button, inside whatever sheet is open, with a ring to show where
+    cfg.continuous_animation = true;   // About plays for a while: no word about that in the terminal
     cfg.rollback_on_fault = false;   // it copies the model, process table and all, before every message
+#if !MAYA_PLATFORM_MACOS && !MAYA_PLATFORM_WIN32
+    if (g_panel) {
+        cfg.popover = cfg.transparent = true;
+        cfg.resizable = cfg.decorated = false;
+        // Small, and gone again in a moment: starting the graphics driver for
+        // it would take longer than everything the CPU will ever draw of it.
+        const bool mine = std::getenv("MAYAG_BACKEND") == nullptr;
+        if (mine) ::setenv("MAYAG_BACKEND", "software", 1);
+        const int done = mayag::run<App>(std::move(cfg));
+        if (!g_panel_left) return done;
+        if (mine) ::unsetenv("MAYAG_BACKEND");   // the window's own choice
+        if (*g_panel_left == kToTerminal) return freedesktop::open_terminal() ? 0 : 1;
+        const char* token = std::getenv("XDG_ACTIVATION_TOKEN");
+        return freedesktop::open_window(*g_panel_left, {}, token ? token : "") == 0 ? 0 : 1;
+    }
+#endif
     return mayag::run<App>(std::move(cfg));
 }

@@ -8,6 +8,7 @@
 #include "../../model/proc_order.hpp"
 #include "../../model/state.hpp"
 #include "basics.hpp"
+#include "tree.hpp"
 
 #include <mayag/widget/scroll_view.hpp>
 #include <mayag/widget/virtual_list.hpp>
@@ -45,12 +46,17 @@ namespace rockbottom::gui {
 }
 
 struct ProcCols {
-    bool pid, user, trend, io, threads, ports, command;
-    [[nodiscard]] static ProcCols fit(float w) { return {w > 400, w > 700, w > 620, w > 760, w > 860, w > 940, w > 560}; }
+    bool pid, user, trend, io, threads, ports, command, branch;
+    [[nodiscard]] static ProcCols fit(float w, bool tree) {
+        // a tree's names start further in, so it gives them the room of what matters least
+        if (tree) return {w > 480, w > 1000, w > 1160, w > 760, false, false, w > 760, w > 560};
+        return {w > 400, w > 700, w > 620, w > 760, w > 860, w > 940, w > 560, false};
+    }
+    static constexpr float kBranch = 128;
     /// What the other columns leave for the name.
     [[nodiscard]] float name(float w) const {
         const auto col = [](bool on, float c) { return on ? c + 12 : 0.0f; };
-        return w - 34 - col(pid, 52) - col(user, 78) - col(trend, 80) - 70 - 82 - col(io, 72) - col(threads, 60) - col(ports, 72);
+        return w - 34 - col(pid, 52) - col(user, 78) - col(trend, 80) - 70 - 82 - col(io, 72) - col(threads, 60) - col(ports, 72) - col(branch, kBranch);
     }
 };
 
@@ -73,14 +79,12 @@ struct TableMarks {
 }
 
 /// `acts` makes the messages: sort_by(key), press(pid), tick(pid), fold(pid),
-/// end(pid), freeze(pid), menu(pid) and scrolled(op).
+/// go_to(pid), end(pid), freeze(pid), menu(pid) and scrolled(op).
 template <class Acts>
 [[nodiscard]] inline Node process_table(const ui::OrderedProcs& rows, const TableMarks& marks, const ScrollState& scroll, float w, Acts acts) {
     const Theme& t = th();
     const Hues hue = hues(t);
-    const ProcCols show = ProcCols::fit(w);
-    const float name_most = std::min(260.0f, show.name(w) * 0.62f);   // the command line gets the rest
-
+    const ProcCols show = ProcCols::fit(w, rows.tree);
     const auto head = [&](const char* s, float width_, std::optional<SortKey> by, bool left = false, float inset = 0) -> Node {
         const bool on = by && *by == marks.sort;
         auto label = h(text_owned(std::string(s) + (on ? (marks.desc ? " \u2193" : " \u2191") : "")) | font(t.type(Tier::fine)) | semibold
@@ -91,9 +95,32 @@ template <class Acts>
     };
     std::vector<Node> hd;
     if (show.pid) hd.push_back(head("PID", 52, SortKey::Pid));
-    hd.push_back(head("NAME", 0, SortKey::Name, true));
+    if (rows.tree) {
+        // over the names, which start behind the tick and the node; then the
+        // way to the first row in sight, once its parents are scrolled away
+        std::vector<Node> name;
+        name.push_back(head("NAME", 62, SortKey::Name, true));
+        const int first = static_cast<int>(std::round(scroll.offset.y / to_px(kRow)));
+        std::vector<int> way;
+        if (first > 0 && first < static_cast<int>(rows.procs.size()))
+            for (int i = first, want = rows.depth[static_cast<std::size_t>(first)] - 1; i >= 0 && want >= 0; --i)
+                if (rows.depth[static_cast<std::size_t>(i)] == want) { way.push_back(i); --want; }
+        const std::size_t fits = static_cast<std::size_t>(std::clamp((show.name(w) - 110) / 96, 0.0f, 5.0f));
+        if (fits > 0 && !way.empty()) {
+            if (way.size() > fits) name.push_back((h(node(txt("\u2026", Tier::fine, t.text_disabled))) | shrink(0)).build());
+            for (std::size_t k = std::min(fits, way.size()); k-- > 0;) {
+                const ProcInfo& p = *rows.procs[static_cast<std::size_t>(way[k])];
+                name.push_back((h(node(txt(p.name, Tier::fine, t.text_secondary))) | max_size(110, 20) | min_size(0, 0) | pad(1, 4) | radius(t.rounded(4)) | hovered(bg(wash(t.text_primary, 0.12f)))
+                                | pointer_cursor | label("Go to " + p.name) | id_of("way", static_cast<std::size_t>(p.pid)) | on_click(acts.go_to(p.pid))).build());
+                name.push_back((h(node(txt("\u203a", Tier::fine, t.text_disabled))) | shrink(0)).build());
+            }
+        }
+        hd.push_back((h(std::move(name)) | gap(3) | align(Align::center) | pad(0, 0, 0, 18 + 5 + tree_detail::kNode + 5) | grow(1) | width(0) | min_size(0, 0) | clip).build());
+    }
+    else hd.push_back(head("NAME", 0, SortKey::Name, true));
     if (show.user) hd.push_back(head("USER", 78, std::nullopt, true));
-    if (show.trend) hd.push_back(head("LAST 48 S", 80, std::nullopt, true));
+    if (show.trend) hd.push_back(head("TREND", 80, std::nullopt, true));
+    if (show.branch) hd.push_back(head(marks.sort == SortKey::Mem ? "BRANCH MEMORY" : "BRANCH CPU", ProcCols::kBranch, std::nullopt));
     hd.push_back(head("CPU %", 58, SortKey::Cpu, false, 6));
     hd.push_back(head("MEMORY", 70, SortKey::Mem, false, 6));
     if (show.io) hd.push_back(head(os::kWindows ? "I/O" : "DISK", 72, SortKey::Io));
@@ -102,6 +129,22 @@ template <class Acts>
 
     const bool choosing = !marks.ticked.empty();
     const auto leaving = [&](int pid) { return marks.asked && std::find(marks.asked->pids.begin(), marks.asked->pids.end(), pid) != marks.asked->pids.end(); };
+    const int n = static_cast<int>(rows.procs.size());
+    std::optional<Rails> rails;
+    const bool by_memory = marks.sort == SortKey::Mem;
+    double largest = 1;                   // the BRANCH column's scale
+    int under = -1, under_end = -1;       // the rows below the one pointed at
+    if (rows.tree) {
+        const VisibleRange in_sight = visible_rows(scroll, n, to_px(kRow));
+        int looked = -1;
+        for (int i = in_sight.first; i < in_sight.last && looked < 0; ++i) if (ctx().hovered(node_id("proc", static_cast<std::size_t>(rows.procs[static_cast<std::size_t>(i)]->pid)))) looked = i;
+        if (looked >= 0 && rows.has_kids[static_cast<std::size_t>(looked)])
+            for (under = looked, under_end = looked + 1; under_end < n && rows.depth[static_cast<std::size_t>(under_end)] > rows.depth[static_cast<std::size_t>(looked)];) ++under_end;
+        for (int i = 0; i < n && looked < 0; ++i) if (rows.procs[static_cast<std::size_t>(i)]->pid == marks.selected) looked = i;
+        rails.emplace(rows, in_sight.first, in_sight.last, looked, show.name(w) * 0.42f);
+        // the roots hold everything, and by their measure all else would be nothing
+        for (int i = 0; i < n; ++i) if (rows.depth[static_cast<std::size_t>(i)] > 0) largest = std::max(largest, (by_memory ? rows.sub_mem : rows.sub_cpu)[static_cast<std::size_t>(i)]);
+    }
     const auto row = [&](int i) -> Node {
         const std::size_t at = static_cast<std::size_t>(i);
         const ProcInfo& p = *rows.procs[at];
@@ -110,26 +153,30 @@ template <class Acts>
         const bool held = marks.ticked.contains(p.pid), cursor = p.pid == marks.selected, on = held || (cursor && !choosing), over = ctx().hovered(node_id("proc", id));
         const bool folded = rows.tree && at < rows.collapsed.size() && rows.collapsed[at];
         const bool faint = rows.tree && at < rows.context.size() && rows.context[at];   // here only for a child that matched
+        const bool under_it = i > under && i < under_end;
+        const Tone rest = on ? wash(t.accent, held ? 0.16f : 0.22f) : under_it ? wash(t.text_primary, 0.028f) : t.surface;
+        const Tone pointed = on ? wash(t.accent, 0.28f) : wash(t.text_primary, 0.06f);
         std::vector<Node> name;
-        // its state, until there is a reason to tick it
+        // its state, until there is a reason to tick it; in the tree that is the node's to show
         if (choosing || over) name.push_back((h(node(tick_mark(held))) | size(18, 26) | center | shrink(0) | id_of("tick", id) | on_click(acts.tick(p.pid))).build());
+        else if (rows.tree) name.push_back((box() | size(18, 26) | shrink(0)).build());
         else name.push_back((h(node(dot(state_tone(t, p.state), 6))) | size(18, 26) | center | shrink(0)).build());
-        if (rows.tree) {
-            if (at < rows.prefix.size() && !rows.prefix[at].empty())
-                name.push_back((text_owned(rows.prefix[at]) | font(t.type(Tier::small)) | monospace | fg(t.text_disabled) | shrink(0)).build());
-            if (at < rows.has_kids.size() && rows.has_kids[at])
-                name.push_back((h(node(glyph(folded ? Icon::chevron_right : Icon::chevron_down, 12, t.text_secondary))) | size(16, 20) | center | shrink(0) | radius(t.rounded(3))
-                                | hovered(bg(wash(t.text_primary, 0.14f))) | id_of("fold", id) | on_click(acts.fold(p.pid))).build());
-        }
+        if (rails) name.push_back(rails->row(i, over ? pointed : rest, p.state == 'S' || p.state == 'I' ? wash(t.text_primary, 0.34f) : state_tone(t, p.state), cursor, faint, acts.fold(p.pid)));
         if (p.pid == marks.pinned) name.push_back(glyph(Icon::pin, 12, t.readable(t.accent, 3.0f)));
         const bool command = show.command && p.cmd != p.name;
-        Node called = txt(p.name.empty() ? "?" : p.name, Tier::body, faint ? t.text_disabled : t.text_primary, p.cpu >= 1.0);
-        name.push_back(command ? (v(node(std::move(called))) | shrink(0) | max_size(name_most, 30)).build() : filling(std::move(called)));
-        if (folded && at < rows.hidden.size()) name.push_back((h(node(txt("+" + std::to_string(rows.hidden[at]), Tier::fine, t.text_secondary))) | shrink(0)).build());
+        const bool heads = rows.tree && rows.has_kids[at];
+        // the command line gets the rest
+        const float name_most = std::min(260.0f, (show.name(w) - (rails ? rails->wide(i) + 23 : 0.0f)) * 0.62f);
+        Node called = txt(p.name.empty() ? "?" : p.name, Tier::body, faint ? t.text_disabled : t.text_primary, heads ? rows.sub_cpu[at] >= 1.0 : p.cpu >= 1.0);
+        const bool counts = heads && !command;   // its number goes right behind the name, so the name takes no more than it needs
+        name.push_back(command ? (v(node(std::move(called))) | shrink(0) | max_size(name_most, 30)).build() : counts ? (v(node(std::move(called))) | shrink(1) | min_size(0, 0)).build() : filling(std::move(called)));
+        if (folded) name.push_back((h(node(txt("+" + std::to_string(rows.hidden[at]), Tier::fine, t.text_primary, true))) | center | height(17) | pad(0, 7) | radius(9) | bg(wash(t.text_primary, 0.13f)) | shrink(0)).build());
+        else if (heads) name.push_back((h(node(txt(std::to_string(rows.below[at]), Tier::fine, t.text_disabled))) | shrink(0)).build());
         if (leaving(p.pid)) name.push_back(pill("ending\u2026", t.danger));
         else if (p.state == 'T') name.push_back(pill("paused", t.warning));
         else if (p.state == 'Z') name.push_back(pill("zombie", t.danger));
         if (command) name.push_back(filling(txt(p.cmd, Tier::small, t.text_disabled)));
+        else if (counts) name.push_back(filling(nothing()));
         // what is done most is one press away, on the row pointed at
         if (over && !choosing && show.name(w) > 190) {
             name.push_back((h(node(picture_button(pause_mark(p.state == 'T', 12, t.text_secondary), p.state == 'T' ? "Resume" : "Pause", "z", acts.freeze(p.pid), false, 24)),
@@ -143,7 +190,7 @@ template <class Acts>
         const double share = p.rss.value ? p.mem_share.v * static_cast<double>(mem.value) / static_cast<double>(p.rss.value) : 0.0;
         std::vector<Node> cells;
         if (show.pid) cells.push_back(num_cell(std::to_string(p.pid), 52, t.text_disabled));
-        cells.push_back((h(std::move(name)) | gap(6) | align(Align::center) | grow(1) | width(0) | min_size(0, 0) | clip).build());
+        cells.push_back((h(std::move(name)) | gap(rows.tree ? 5 : 6) | align(Align::center) | grow(1) | width(0) | min_size(0, 0) | clip).build());
         if (show.user) cells.push_back(num_cell(p.user, 78, t.text_secondary, false, TextAlign::left));
         if (show.trend) {
             auto trend = cpu_trend(p);
@@ -151,6 +198,12 @@ template <class Acts>
             const bool quiet = std::none_of(trend.begin(), trend.end(), [](float x) { return x > 0.002f; });
             cells.push_back((h(node(quiet ? nothing() : gui::trend(std::move(trend), hue.cpu, 18, 48, top)))
                              | width(80) | shrink(0)).build());
+        }
+        if (show.branch) {
+            const double all = by_memory ? rows.sub_mem[at] : rows.sub_cpu[at], own = by_memory ? static_cast<double>(p.rss.value) : p.cpu;
+            const bool idle = !by_memory && all < 0.05;
+            cells.push_back(branch_cell(static_cast<float>(own / largest), static_cast<float>(all / largest), !heads ? "" : idle ? "\u00b7" : by_memory ? humanize_bytes(Bytes{static_cast<std::uint64_t>(all)}) : ui::fmt::fixed1(all), !idle,
+                                        by_memory ? hue.mem : all < 75 ? hue.cpu : mix(t.warning, t.danger, std::clamp(static_cast<float>(all - 90) / 110.0f, 0.0f, 1.0f)), ProcCols::kBranch));
         }
         cells.push_back(heat_cell(ui::fmt::fixed1(cpu), 58, cpu_tone(t, cpu), cpu >= 50, cpu < 50 ? hue.cpu : cpu < 90 ? t.warning : t.danger, static_cast<float>(cpu / 100.0)));
         cells.push_back(heat_cell(humanize_bytes(mem), 70, share > 0.1 ? t.readable(t.warning) : t.text_primary, share > 0.1, hue.mem, static_cast<float>(share * 4.0)));
@@ -161,12 +214,14 @@ template <class Acts>
         if (show.threads) cells.push_back(num_cell(p.threads > 0 ? std::to_string(p.threads) : "", 60, t.text_secondary));
         if (show.ports) cells.push_back(num_cell(port_list(p.ports, 1), 72, t.readable(hue.rx)));
         return (h(std::move(cells)) | gap(12) | align(Align::center) | pad(0, 10) | height(kRow) | width(pct(100)) | radius(t.rounded(5))
-                | bg(on ? wash(t.accent, held ? 0.16f : 0.22f) : t.surface.fade(0.0f)) | border(t.stroke(1), cursor && choosing ? wash(t.accent, 0.55f) : t.surface.fade(0.0f))
-                | hovered(bg(on ? wash(t.accent, 0.28f) : wash(t.text_primary, 0.06f)))
+                | bg(on || under_it ? rest : t.surface.fade(0.0f)) | border(t.stroke(1), cursor && choosing ? wash(t.accent, 0.55f) : t.surface.fade(0.0f))
+                | hovered(bg(pointed))
                 | pointer_cursor | id_of("proc", id) | on_click(acts.press(p.pid))).build();
     };
-    const int n = static_cast<int>(rows.procs.size());
-    auto body = v(virtual_list(scroll, n, to_px(kRow), row)) | width(pct(100));
+    // The arrows walk the rows and letters act on the chosen one, so Tab
+    // passes them all by: a stop at each, and at each one's buttons, would put
+    // everything after the table a hundred presses away.
+    auto body = v(virtual_list(scroll, n, to_px(kRow), row)) | width(pct(100)) | skip_tab;
     return (v(h(std::move(hd)) | gap(12) | align(Align::center) | pad(0, 24, 0, 10) | height(24) | width(pct(100)) | shrink(0),
               n == 0 ? (v(node(glyph(Icon::search, 22, t.text_disabled)), node(txt("Nothing matches this filter", Tier::body, t.text_secondary, true)),
                           node(txt("Press Esc to clear it", Tier::small, t.text_disabled))) | gap(8) | center | grow(1) | width(pct(100))).build()
