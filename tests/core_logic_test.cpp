@@ -294,6 +294,7 @@ void test_apps() {
     };
     check(subject_of("/usr/lib/cc1plus -quiet -I src -include all.hpp /home/me/src/main.cpp -quiet -dumpbase x.o") == "main.cpp", "what a compiler compiles");
     check(subject_of("python3 -u tools/run.py --all") == "run.py" && subject_of("/usr/bin/foo.py") .empty() && subject_of("sleep 5").empty() && subject_of("").empty(), "what an interpreter runs, or nothing");
+    check(!tells_more(proc(2, "kswapd0", "[kswapd0]", 0, 0)) && !tells_more(proc(3, "a", "a", 0, 0)) && !tells_more(proc(4, "a", "", 0, 0)) && tells_more(proc(5, "a", "a -b", 0, 0)), "a command that only repeats the name");
     const auto apps = group_apps({
         proc(0, "kernel", "", 500, 1),
         proc(10, "Google Chrome", "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", 5, 100),

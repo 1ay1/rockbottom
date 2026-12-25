@@ -132,6 +132,12 @@ inline std::string_view subject_of(std::string_view cmd) {
     return {};
 }
 
+// Whether its command says more than its name does. A kernel thread's is its
+// name in brackets.
+inline bool tells_more(const ProcInfo& p) {
+    return !p.cmd.empty() && p.cmd != p.name && !(p.cmd.size() == p.name.size() + 2 && p.cmd.front() == '[' && p.cmd.back() == ']' && p.cmd.find(p.name) == 1);
+}
+
 struct Tile { float x = 0, y = 0, w = 0, h = 0; };
 
 // Squarified treemap (Bruls, Huizing, van Wijk): rectangles whose areas are

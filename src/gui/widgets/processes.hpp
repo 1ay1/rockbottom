@@ -164,7 +164,7 @@ template <class Acts>
         else name.push_back((h(node(dot(state_tone(t, p.state), 6))) | size(18, 26) | center | shrink(0)).build());
         if (rails) name.push_back(rails->row(i, over ? pointed : rest, p.state == 'S' || p.state == 'I' ? wash(t.text_primary, 0.34f) : state_tone(t, p.state), cursor, faint, acts.fold(p.pid)));
         if (p.pid == marks.pinned) name.push_back(glyph(Icon::pin, 12, t.readable(t.accent, 3.0f)));
-        const bool command = show.command && p.cmd != p.name;
+        const bool command = show.command && model::tells_more(p);
         const bool heads = rows.tree && rows.has_kids[at];
         // the command line gets the rest
         const float name_most = std::min(260.0f, (show.name(w) - (rails ? rails->wide(i) + 23 : 0.0f)) * 0.62f);
@@ -176,7 +176,10 @@ template <class Acts>
         if (leaving(p.pid)) name.push_back(pill("ending\u2026", t.danger));
         else if (p.state == 'T') name.push_back(pill("paused", t.warning));
         else if (p.state == 'Z') name.push_back(pill("zombie", t.danger));
-        if (command) name.push_back(filling(txt(p.cmd, Tier::small, t.text_disabled)));
+        if (command) {   // compilers' commands all start alike, and the end that differs is cut off
+            if (const auto file = model::subject_of(p.cmd); !file.empty()) name.push_back((v(node(txt(std::string(file), Tier::small, t.text_secondary))) | shrink(1) | min_size(0, 0)).build());
+            name.push_back(filling(txt(p.cmd, Tier::small, t.text_disabled)));
+        }
         else if (counts) name.push_back(filling(nothing()));
         // what is done most is one press away, on the row pointed at
         if (over && !choosing && show.name(w) > 190) {

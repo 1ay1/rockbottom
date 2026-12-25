@@ -55,9 +55,14 @@ std::string lower_state(std::string s) {
 struct Everything : Kit {
     // ── what there is ───────────────────────────────────────────────────
 
+    static std::string noted(const ProcInfo& p) {
+        if (!model::tells_more(p)) return {};
+        const std::string file(model::subject_of(p.cmd));
+        return file.empty() ? p.cmd : file + "   " + p.cmd;
+    }
     static void add_process(Table& t, const Snapshot& s, const ProcInfo& p) {
         const double io = p.io_read.per_sec + p.io_write.per_sec;
-        t.rows.push_back({p.name, p.cmd == p.name ? "" : p.cmd,
+        t.rows.push_back({p.name, noted(p),
                           {{ui::fmt::fixed1(p.cpu), p.cpu, static_cast<float>(p.cpu / 100.0), p.cpu >= 90},
                            {humanize_bytes(p.rss), static_cast<double>(p.rss.value), static_cast<float>(p.mem_share.v * 4.0)},
                            {io > 512 ? humanize_rate(ByteRate{io}) : "\u00b7", io, static_cast<float>(io / 50e6)},
@@ -114,7 +119,7 @@ struct Everything : Kit {
         Table t{"Every open port", "port", "ports", "No open ports found", {{"PROCESS", 0, Hue::Plain, true}, {"PORT", 72}, {"USER", 100, Hue::Plain, true}, {"PID", 60}}, {}, 1};
         for (const auto& p : m.snap.procs)
             for (const auto port : p.ports)
-                t.rows.push_back({p.name, p.cmd == p.name ? "" : p.cmd, {{std::to_string(port), static_cast<double>(port)}, {p.user}, {std::to_string(p.pid), static_cast<double>(p.pid)}}, p.pid, -1, {}, {}, false, p.state});
+                t.rows.push_back({p.name, noted(p), {{std::to_string(port), static_cast<double>(port)}, {p.user}, {std::to_string(p.pid), static_cast<double>(p.pid)}}, p.pid, -1, {}, {}, false, p.state});
         return t;
     }
 
