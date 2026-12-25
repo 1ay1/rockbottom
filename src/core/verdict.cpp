@@ -83,11 +83,21 @@ Verdict Sampler::judge(const Snapshot& s, double dt) const {
         return p ? p->name + " (pid " + std::to_string(p->pid) + ")" : std::string{};
     };
 
-    // Concentration: how much of the total CPU burn is ONE process?
+    // Concentration: how much of the total CPU burn is ONE process? Of what the
+    // cores do, not only of what the list adds up to: in a container the list is
+    // a few idle processes while the machine is full of others.
     double procs_cpu_sum = 0;
-    for (const auto& p : s.procs) procs_cpu_sum += p.cpu;
+    double procs_rss_sum = 0;
+    for (const auto& p : s.procs) { procs_cpu_sum += p.cpu; procs_rss_sum += static_cast<double>(p.rss.value); }
+    const double cpu_burn  = std::max(procs_cpu_sum, cpu * std::max(1, s.cpu.logical));
     const double cpu_share = (top_cpu && procs_cpu_sum > 1)
-                                 ? top_cpu->cpu / procs_cpu_sum : 0;
+                                 ? top_cpu->cpu / cpu_burn : 0;
+    // The load is somebody we can't list, so there is nobody here to name.
+    const bool cpu_elsewhere = s.cpu.others_hidden && procs_cpu_sum < cpu_burn / 2;
+    const bool mem_elsewhere = s.cpu.others_hidden && procs_rss_sum < static_cast<double>(s.mem.used.value) / 2;
+    const std::string elsewhere_cpu = "it is going to processes outside this container; those in it use " +
+                                      fmt_1(100 * procs_cpu_sum / cpu_burn) + "% of that";
+    const std::string elsewhere_mem = "most of it is held outside this container";
 
     // Per-core skew: max core vs average — the single-thread signature.
     double max_core = 0;
@@ -114,7 +124,8 @@ Verdict Sampler::judge(const Snapshot& s, double dt) const {
         findings.push_back({90,
             "The machine is thrashing — RAM is overcommitted",
             "paging " + humanize_rate(ByteRate{swap_traffic}) + " to " + os::kSwap + "; " +
-                name_pid(top_mem) + " holds " + humanize_bytes(top_mem ? top_mem->rss : Bytes{})});
+                (mem_elsewhere ? elsewhere_mem :
+                name_pid(top_mem) + " holds " + humanize_bytes(top_mem ? top_mem->rss : Bytes{}))});
     } else if (swap_traffic > 256.0 * 1024) {
         findings.push_back({55,
             os::kSwapping,
@@ -126,15 +137,17 @@ Verdict Sampler::judge(const Snapshot& s, double dt) const {
     if (avail_gb < 0.35 && s.mem.total.value > (2ull << 30)) {
         findings.push_back({95,
             os::kOutOfMemory,
-            "only " + humanize_bytes(s.mem.available) + " available; biggest holder is " +
-                name_pid(top_mem) + " at " + humanize_bytes(top_mem ? top_mem->rss : Bytes{})});
+            "only " + humanize_bytes(s.mem.available) + " available; " +
+                (mem_elsewhere ? elsewhere_mem : "biggest holder is " +
+                name_pid(top_mem) + " at " + humanize_bytes(top_mem ? top_mem->rss : Bytes{}))});
     } else if (mem > 90 || mem_stall > 20) {
         findings.push_back({60,
             "Memory is very tight",
             (mem_stall > 20
                  ? "tasks stalled on memory " + fmt_pct(mem_stall) + " of the last 10s; "
-                 : humanize_bytes(s.mem.available) + " available; ") + name_pid(top_mem) +
-                " holds " + humanize_bytes(top_mem ? top_mem->rss : Bytes{})});
+                 : humanize_bytes(s.mem.available) + " available; ") +
+                (mem_elsewhere ? elsewhere_mem : name_pid(top_mem) +
+                " holds " + humanize_bytes(top_mem ? top_mem->rss : Bytes{}))});
     }
 
     // ── 3. I/O-bound: PSI + iowait + D-states, with the stuck process named ─
@@ -157,7 +170,9 @@ Verdict Sampler::judge(const Snapshot& s, double dt) const {
     // ── 4. CPU saturated: distinguish one-hog vs many-way contention ────────
     if (cpu > 92) {
         std::string ev;
-        if (cpu_share > 0.6 && top_cpu) {
+        if (cpu_elsewhere) {
+            ev = elsewhere_cpu;
+        } else if (cpu_share > 0.6 && top_cpu) {
             ev = name_pid(top_cpu) + " alone is burning " + fmt_1(top_cpu->cpu) + "% \u2014 " +
                  "kill it and the machine is fine";
         } else {
@@ -168,7 +183,8 @@ Verdict Sampler::judge(const Snapshot& s, double dt) const {
         findings.push_back({cpu_stall > 25 ? 78 : 70, "The CPU is saturated", std::move(ev)});
     } else if (cpu > 70) {
         findings.push_back({48, "CPU is working hard",
-            name_pid(top_cpu) + " leads at " + fmt_1(top_cpu ? top_cpu->cpu : 0) + "%" +
+            (cpu_elsewhere ? elsewhere_cpu :
+            name_pid(top_cpu) + " leads at " + fmt_1(top_cpu ? top_cpu->cpu : 0) + "%") +
                 (cpu_rising ? "; load has been climbing" : "")});
     }
 
@@ -252,8 +268,9 @@ Verdict Sampler::judge(const Snapshot& s, double dt) const {
     if (mem_leaking) {
         findings.push_back({42, "Memory use is climbing steadily",
             "RAM grew ~" + fmt_pct(mem_slope * 60) + "/min for the last few minutes; " +
+                (mem_elsewhere ? elsewhere_mem :
                 "watch " + name_pid(top_mem) + " (" +
-                humanize_bytes(top_mem ? top_mem->rss : Bytes{}) + ")"});
+                humanize_bytes(top_mem ? top_mem->rss : Bytes{}) + ")")});
     }
 
     // ── 9. Zombie herd: cosmetic but worth a mention ────────────────────────

@@ -66,6 +66,10 @@ public:
                 hdr.push_back((Element{blank()} | grow(1)).build());
                 hdr.push_back((text("── cpu ") | nowrap | Bold | fgc(load_color(tf))).build());
                 hdr.push_back((text(fmt::pct_pad(tf)) | nowrap | fgc(load_color(tf))).build());
+                // In a container the trace is the whole machine's: say how
+                // much of it is ours.
+                if (cpu_.others_hidden && !heat_)
+                    hdr.push_back((text(" in here " + fmt::pct(cpu_.listed.v)) | nowrap | fgc(load_color(cpu_.listed.v))).build());
                 hdr.push_back((text("  ── ram ") | nowrap | Bold | fgc(pal::mem_ac)).build());
                 hdr.push_back((text(fmt::pct_pad(mem_->usage().v)) | nowrap | fgc(pal::mem_ac)).build());
             }

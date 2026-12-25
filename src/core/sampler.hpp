@@ -527,6 +527,7 @@ private:
     // ── Static facts (once) ──
     std::string hostname_, kernel_, system_, cpu_model_;
     int         ncpu_ = 1;
+    bool        others_hidden_ = false;   // in a container: the machine runs more than we can list
     long        clk_tck_ = 100;
     long        page_size_ = 4096;
     Bytes       ram_total_{};

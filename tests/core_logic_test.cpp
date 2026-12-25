@@ -931,6 +931,28 @@ void test_verdict() {
               "the SSD warning names the drive class (got: " + v.headline + ")");
     }
 
+    // Who is to blame for a busy CPU: the one process that burns it, nobody in
+    // particular where the list doesn't add up to it, and in a container that
+    // sees the whole machine's figures, somebody outside.
+    {
+        Snapshot s = calm_snapshot();
+        s.cpu.total = Ratio{1.0};
+        s.procs.push_back(mkproc(200, 1, "burner", 780.0, 64 * kMiB));
+        check(judge_of(s).detail.find("burner (pid 200) alone") != std::string::npos, "a process using every core is named");
+
+        s.procs.pop_back();
+        const Verdict host = judge_of(s);
+        check(host.headline == "The CPU is saturated" && host.detail.find("kill it") == std::string::npos,
+              "an idle process isn't blamed for a full CPU (got: " + host.detail + ")");
+
+        s.cpu.others_hidden = true;
+        const Verdict inside = judge_of(s);
+        check(inside.detail.find("outside this container") != std::string::npos && inside.detail.find("editor") == std::string::npos,
+              "a full CPU nobody in the container uses is put down to the outside (got: " + inside.detail + ")");
+        s.procs.push_back(mkproc(200, 1, "burner", 780.0, 64 * kMiB));
+        check(judge_of(s).detail.find("burner (pid 200) alone") != std::string::npos, "a burner in the container is still named");
+    }
+
     // Determinism: the same snapshot must produce the same verdict. The engine
     // sorts findings by score, and a non-deterministic tie-break would make the
     // headline flicker between ticks on a steady machine.

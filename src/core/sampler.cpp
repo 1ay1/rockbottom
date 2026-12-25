@@ -347,6 +347,10 @@ Snapshot Sampler::sample(SortKey sort, bool fast) {
         const double procs_dt = first_ ? 0.0 : std::max(0.001, std::chrono::duration<double>(procs_now - procs_time_).count());
         procs_time_ = procs_now;
         sample_procs(s, sort, procs_dt);
+        double listed = 0;
+        for (const auto& p : s.procs) listed += p.cpu;
+        s.cpu.listed = Ratio{std::min(1.0, listed / 100 / std::max(1, ncpu_))};
+        s.cpu.others_hidden = others_hidden_;
     }
     phase("procs");
     // Who listens on which port changes slowly, so it is looked up on a

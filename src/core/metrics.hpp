@@ -107,6 +107,8 @@ struct CpuInfo {
     Ratio                user{};       // busy fraction spent in user code
     Ratio                system{};     // busy fraction spent in the kernel
     Ratio                iowait{};     // fraction of time cores sat in iowait
+    Ratio                listed{};     // busy fraction the processes we can list add up to
+    bool                 others_hidden = false;  // the machine has processes we can't list (a container)
     std::array<double, 3> loadavg{};   // 1 / 5 / 15 minute load averages
     std::vector<CpuCore> cores;
     std::array<float, 96> total_history{};

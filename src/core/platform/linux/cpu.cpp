@@ -69,6 +69,11 @@ void Sampler::read_static() {
     }
     ncpu_ = std::max(1, cores);
 
+    // Where every process is to be seen, pid 2 is the kernel's kthreadd. A
+    // container (or linuxity) has its own small set of pids, but the CPU and
+    // memory figures of the whole machine.
+    others_hidden_ = trim(first_line(slurp("/proc/1/comm"))) != "" && trim(first_line(slurp("/proc/2/comm"))) != "kthreadd";
+
     if (cpu_model_.empty()) cpu_model_ = arm::model_name(hw_impl, hw_part);
     if (cpu_model_.empty()) cpu_model_ = arm_fallback;
     if (cpu_model_.empty()) {
